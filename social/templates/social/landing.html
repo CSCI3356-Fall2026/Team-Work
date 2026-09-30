@@ -1,0 +1,49 @@
+{% extends "social/base.html" %}{% block title %}Welcome{% endblock %}{% block content %}
+<main class="landing">
+<section class="hero-panel" aria-labelledby="hero-title">
+  <a class="brand brand-light" href="{% url 'landing' %}" aria-label="The Heights home">
+    <span class="brand-mark">H</span>
+    <span class="brand-words">
+      <strong>the heights</strong>
+      <small>BOSTON COLLEGE</small>
+    </span>
+    </a>
+  <div class="hero-copy">
+    <h1 id="hero-title">Ever to Excel,<br>Together on the<br>Heights</h1>
+    <p>Welcome to the dedicated social space for Boston College. Discover student groups, trade textbooks, sync schedules, and build authentic connections right where the eagles soar.</p>
+  </div>
+  <div class="hero-stats"><div>
+    <strong>9600+</strong>
+    <span>ACTIVE EAGLES</span>
+  </div><div>
+    <strong>300+</strong>
+    <span>CLUBS &amp; TEAMS</span>
+  </div>
+</div>
+  <!-- <a class="photo-credit" href="../static/social/img/my-gasson-hall.jpg">Campus photo: BCLicious / CC BY-SA 4.0</a> -->
+  <span class="photo-credit">Photo by Zachary Caldwell</span>
+</section><section class="login-panel" aria-labelledby="sign-in-title">
+  <div class="login-card">
+    <h2 id="sign-in-title">Sign In</h2>
+    <p class="login-intro">Use your credentials to access the BC campus portal.</p>
+<div class="demo-form">
+  <label for="email">BC Email Address</label>
+  <div class="input-wrap">
+    <span aria-hidden="true">✉</span>
+    <input id="email" type="email" placeholder="student@bc.edu" autocomplete="email" required>
+  </div>
+  <div class="label-row">
+    <label for="password">Password</label>
+    <a href="#account-note">Forgot?</a>
+  </div>
+  <div class="input-wrap">
+    <span aria-hidden="true">♙</span>
+    <input id="password" type="password" placeholder="••••••••••••" autocomplete="current-password" required>
+  </div>
+  <a class="primary-button" href="{% url 'home' %}">Explore the Demo</a>
+</div>
+<p class="signup" id="account-note">New to the heights? <a href="{% url 'home' %}">Explore the demo</a></p>
+<p class="demo-note">Design preview: this form opens the demo home page; authentication is not connected yet.</p>
+</div>
+</section>
+</main>{% endblock %}
