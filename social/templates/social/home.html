@@ -1,0 +1,8 @@
+<h2>Welcome to the Heights</h2><p>Signed in as {{ user.email }}. Campus features are coming soon.
+</p>
+{% if google_profile_debug %}
+{{ google_profile_debug|json_script:"google-profile-debug" }}
+<script>
+  console.log("Google user profile", JSON.parse(document.getElementById("google-profile-debug").textContent));
+</script>
+{% endif %}

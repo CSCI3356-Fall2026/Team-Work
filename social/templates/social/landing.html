@@ -1,4 +1,4 @@
-{% extends "social/base.html" %}{% block title %}Welcome{% endblock %}{% block content %}
+{% extends "social/base.html" %}{% load static %}{% block title %}Welcome{% endblock %}{% block content %}
 <main class="landing">
 <section class="hero-panel" aria-labelledby="hero-title">
   <a class="brand brand-light" href="{% url 'landing' %}" aria-label="The Heights home">
@@ -25,8 +25,11 @@
 </section><section class="login-panel" aria-labelledby="sign-in-title">
   <div class="login-card">
     <h2 id="sign-in-title">Sign In</h2>
-    <p class="login-intro">Use your credentials to access the BC campus portal.</p>
-    <button class="primary-button" type="button">Login With BC Email</button>
+    <p class="login-intro">Sign in with your Boston College Google account.</p>
+    {% for message in messages %}<p class="login-intro" role="alert">{{ message }}</p>{% endfor %}
+    <a class="primary-button" href="{% url 'google_login' %}">
+      Login With BC Email
+    </a>
 </div>
 </section>
 </main>{% endblock %}

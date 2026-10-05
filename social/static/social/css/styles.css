@@ -560,3 +560,10 @@ button {
     min-height: 205px;
   }
 }
+.primary-button .google-logo {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 10px auto 0;
+  object-fit: contain;
+}
