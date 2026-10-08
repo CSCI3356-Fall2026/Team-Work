@@ -20,4 +20,4 @@ def page(request, page):
     context = {"page": page, "title": title, "headline": headline, "intro": intro}
     if settings.DEBUG:
         context["google_profile_debug"] = request.session.get("google_profile_debug")
-    return render(request, "social/page.html", context)
+    return render(request, "social/home.html", context)

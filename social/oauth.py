@@ -85,6 +85,7 @@ def google_callback(request):
     return redirect("home")
 
 
+#Not implemented yet on frontend, but we have the function to do it
 @require_POST
 def sign_out(request):
     logout(request)
