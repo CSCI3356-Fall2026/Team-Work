@@ -1,0 +1,106 @@
+{% extends "social/base.html" %}
+{% load static %}
+
+{% block extra_css %}
+  <link
+    rel="stylesheet"
+    href="{% static 'social/css/feed.css' %}?v=1"
+  >
+{% endblock %}
+
+{% block content %}
+<div class="heights-app">
+  <a class="h-skip-link" href="#main-content">Skip to content</a>
+
+  <aside class="h-sidebar" aria-label="Campus navigation">
+    <a class="brand h-brand" href="{% url 'home' %}">
+      <span class="brand-mark">H</span>
+
+      <span class="brand-words">
+        <strong>EAGLEBOOK</strong>
+        <small>BOSTON COLLEGE</small>
+      </span>
+    </a>
+
+    <nav class="h-navigation" aria-label="Main navigation">
+      {% for item in navigation %}
+        <a
+          class="h-nav-link"
+          href="{% url item.route %}"
+          {% if page == item.route %}aria-current="page"{% endif %}
+        >
+          <span class="h-nav-icon" aria-hidden="true">
+            {{ item.icon }}
+          </span>
+
+          <span>{{ item.label }}</span>
+        </a>
+      {% endfor %}
+    </nav>
+
+    <div class="h-account">
+      <a class="h-account-link" href="{% url 'profile' %}">
+        <span class="h-avatar">{{ user_initials }}</span>
+
+        <span class="h-account-details">
+          <strong>{{ display_name }}</strong>
+          <small>{{ user.email }}</small>
+        </span>
+      </a>
+
+      <form class="h-logout-form" action="{% url 'logout' %}" method="post">
+        {% csrf_token %}
+        <button type="submit">Sign out</button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="h-workspace">
+    <header class="h-topbar">
+      <h1>{{ title }}</h1>
+
+      <div class="h-header-actions">
+        <label class="h-search">
+          <span aria-hidden="true">⌕</span>
+
+          <input
+            type="search"
+            placeholder="Search the Heights..."
+            aria-label="Search the Heights, coming soon"
+            disabled
+          >
+        </label>
+
+        <button
+          class="h-notification"
+          type="button"
+          aria-label="Notifications, coming soon"
+          title="Notifications coming soon"
+          disabled
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            aria-hidden="true"
+          >
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/>
+            <path d="M10 21h4"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="h-main" id="main-content">
+      {% for message in messages %}
+        <div class="h-message" role="status">{{ message }}</div>
+      {% endfor %}
+
+      {% block app_content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}

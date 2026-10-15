@@ -1,8 +1,103 @@
-<h2>Welcome to the Heights</h2><p>Signed in as {{ user.email }}. Campus features are coming soon.
-</p>
-{% if google_profile_debug %}
-{{ google_profile_debug|json_script:"google-profile-debug" }}
-<script>
-  console.log("Google user profile", JSON.parse(document.getElementById("google-profile-debug").textContent));
-</script>
-{% endif %}
+{% extends "social/app_base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block app_content %}
+  {% if page == "home" %}
+    <div class="h-feed-layout">
+      <section class="h-feed-column" aria-label="Campus feed">
+        <section class="h-card h-composer" aria-labelledby="composer-title">
+          <div class="h-composer-heading">
+            <span class="h-avatar">{{ user_initials }}</span>
+
+            <label id="composer-title" for="post-body">
+              What is happening on the Heights today, {{ first_name }}?
+            </label>
+          </div>
+
+          <textarea
+            id="post-body"
+            name="body"
+            rows="3"
+            placeholder="Share something with your campus..."
+            aria-describedby="posting-status"
+            disabled
+          ></textarea>
+
+          <div class="h-composer-actions">
+            <div class="h-composer-tools">
+              <button type="button" disabled>
+                <span aria-hidden="true">▧</span>
+                Photo/Video
+              </button>
+
+              <button type="button" disabled>
+                <span aria-hidden="true">▦</span>
+                Event Tag
+              </button>
+            </div>
+
+            <button class="h-post-button" type="button" disabled>
+              Post
+            </button>
+          </div>
+
+          <p class="h-feature-note" id="posting-status">
+            Posting is coming soon. The feed below contains sample content.
+          </p>
+        </section>
+
+        <div class="h-post-list">
+          {% for post in posts %}
+            {% include "social/includes/post_card.html" with post=post only %}
+          {% empty %}
+            <section class="h-card h-empty-feed">
+              <h2>Your campus conversation starts here</h2>
+              <p>Posts will appear here once they are available.</p>
+            </section>
+          {% endfor %}
+        </div>
+      </section>
+
+      <aside class="h-right-column" aria-label="Campus highlights">
+        <section class="h-card h-widget">
+          <h2>Eagle Net Updates</h2>
+
+          <ul class="h-update-list">
+            <li>
+              <span class="h-update-icon" aria-hidden="true">⌖</span>
+              <span>Campus dining updates will appear here.</span>
+            </li>
+
+            <li>
+              <span class="h-update-icon h-update-gold" aria-hidden="true">
+                ⓘ
+              </span>
+              <span>Shuttle and campus notices are coming soon.</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="h-card h-widget">
+          <h2>Trending on The Heights</h2>
+
+          <ul class="h-trending-list">
+            <li>#LifeOnTheHeights</li>
+            <li>#CampusCommunity</li>
+            <li>#GassonSunset</li>
+          </ul>
+
+          <p class="h-feature-note">Sample topics</p>
+        </section>
+      </aside>
+    </div>
+
+  {% else %}
+    <section class="h-card h-section-placeholder">
+      <span class="h-eyebrow">{{ title }}</span>
+      <h2>{{ headline }}</h2>
+      <p>{{ intro }}</p>
+      <p>This section is ready for its next stage of development.</p>
+    </section>
+  {% endif %}
+{% endblock %}

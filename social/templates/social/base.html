@@ -1,13 +1,17 @@
 {% load static %}
 <!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{% block title %}The Heights{% endblock %} | BC Social</title>
-        <link rel="stylesheet" href="{% static 'social/css/styles.css' %}">
-    </head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>{% block title %}The Heights{% endblock %} | BC Social</title>
+
+  <link rel="stylesheet" href="{% static 'social/css/styles.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+
 <body>
-    {% block content %}
-    {% endblock %}
+  {% block content %}{% endblock %}
 </body>
 </html>
