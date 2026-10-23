@@ -46,18 +46,17 @@ def page(request, page):
     title, headline, intro = pages[page]
 
     navigation = [
-        {"route": "home", "label": "Home Feed", "icon": "⌂"},
-        {"route": "connections", "label": "Connections", "icon": "♧"},
-        {"route": "events", "label": "Campus Events", "icon": "▦"},
-        {
-            "route": "communities",
-            "label": "Clubs & Communities",
-            "icon": "♧",
-        },
-        {"route": "marketplace", "label": "Marketplace", "icon": "▣"},
-        {"route": "profile", "label": "Profile", "icon": "○"},
+    {"route": "home", "label": "Home Feed", "icon": "social/img/icons/home.png"},
+    {"route": "connections", "label": "Connections", "icon": "social/img/icons/connections.png"},
+    {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png"},
+    {
+        "route": "communities",
+        "label": "Clubs & Communities",
+        "icon": "social/img/icons/communities.png",
+    },
+    {"route": "marketplace", "label": "Marketplace", "icon": "social/img/icons/marketplace.png"},
+    {"route": "profile", "label": "Profile", "icon": "social/img/icons/profile.png"},
     ]
-
     # Use stored account details when available.
     # Your current Google login may only populate the email address.
     display_name = (
