@@ -23,3 +23,7 @@ LOGIN_URL = "landing"
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "http://127.0.0.1:8000/auth/google/callback/")
+
+#for posting functionality
+MEDIA_URL = "/media/"
+MEDIA_ROOT = BASE_DIR / "media"

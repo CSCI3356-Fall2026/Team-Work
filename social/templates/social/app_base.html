@@ -29,9 +29,6 @@
           href="{% url item.route %}"
           {% if page == item.route %}aria-current="page"{% endif %}
         >
-          <!-- <span class="h-nav-icon" aria-hidden="true">
-            {{ item.icon }}
-          </span> -->
           <img
             class="h-nav-icon"
             src="{% static item.icon %}"

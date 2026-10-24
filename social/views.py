@@ -14,7 +14,7 @@ def page(request, page):
         "home": (
             "Eagle Feed",
             "Your campus, all in one place",
-            "Catch up on what’s happening around the Heights.",
+            "Catch up on what's happening around the Heights.",
         ),
         "connections": (
             "Connections",
