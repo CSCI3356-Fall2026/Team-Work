@@ -14,7 +14,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout
 from django.shortcuts import redirect
 from django.views.decorators.http import require_GET, require_POST
-
+from .models import Profile
 
 def fail(request, message):
     messages.error(request, message)
@@ -73,7 +73,16 @@ def google_callback(request):
     if not user.is_active:
         return fail(request, "This account is disabled.")
     user.email = email
+    user.first_name = (claims.get("given_name") or "")[:150]
+    user.last_name = (claims.get("family_name") or "")[:150]
     user.save()
+    
+    Profile.objects.update_or_create(
+    user=user,
+    defaults={
+        "picture_url": claims.get("picture") or "",
+    },
+    )
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     if settings.DEBUG:
         request.session["google_profile_debug"] = {

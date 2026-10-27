@@ -1,4 +1,6 @@
-/* Signed-in application layout */
+/* =========================================================
+   Application layout
+   ========================================================= */
 
 .heights-app {
   --h-sidebar-width: 216px;
@@ -15,17 +17,46 @@
   font-size: 14px;
 }
 
+.heights-app,
+.heights-app *,
+.heights-app *::before,
+.heights-app *::after {
+  box-sizing: border-box;
+}
+
+.heights-app button,
+.heights-app input,
+.heights-app textarea {
+  font: inherit;
+}
+
+.heights-app button {
+  cursor: pointer;
+}
+
 .heights-app button:disabled,
 .heights-app input:disabled,
 .heights-app textarea:disabled {
   cursor: not-allowed;
-  opacity: 1;
 }
 
 .heights-app a:focus-visible,
-.heights-app button:focus-visible {
-  outline: 3px solid var(--gold);
+.heights-app button:focus-visible,
+.heights-app summary:focus-visible {
+  outline: 3px solid var(--gold, #d9ba70);
   outline-offset: 4px;
+}
+
+.h-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 
 .h-skip-link {
@@ -43,7 +74,10 @@
   top: 16px;
 }
 
-/* Sidebar */
+
+/* =========================================================
+   Sidebar and navigation
+   ========================================================= */
 
 .h-sidebar {
   position: sticky;
@@ -59,8 +93,6 @@
 .h-brand {
   margin-bottom: 28px;
 }
-
-/* Explicit foreground/background avoids the previous currentColor issue. */
 
 .heights-app .brand-mark {
   flex-shrink: 0;
@@ -78,12 +110,17 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 43px;
+  min-height: 52px;
   padding: 10px 12px;
   border-radius: 9px;
+  color: inherit;
   font-size: 12px;
   font-weight: 500;
-  transition: background-color 0.15s;
+  line-height: 1.3;
+  text-decoration: none;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 }
 
 .h-nav-link:hover {
@@ -91,26 +128,23 @@
 }
 
 .h-nav-link[aria-current="page"] {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 10px 12px;
-  box-sizing: border-box;
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.3;
-  transition: background-color 0.15s;
+  background: #f3e8ea;
+  color: var(--maroon);
+  font-weight: 700;
 }
 
 .h-nav-icon {
+  display: block;
   width: 22px;
   height: 22px;
   flex: 0 0 22px;
   object-fit: contain;
-  display: block;
 }
+
+
+/* =========================================================
+   Account and avatars
+   ========================================================= */
 
 .h-account {
   margin-top: 28px;
@@ -122,6 +156,8 @@
   display: flex;
   align-items: center;
   gap: 9px;
+  color: inherit;
+  text-decoration: none;
 }
 
 .h-account-details {
@@ -143,17 +179,22 @@
 }
 
 .h-avatar {
+  display: inline-grid;
+  place-items: center;
   width: 34px;
   height: 34px;
   flex-shrink: 0;
-  display: inline-grid;
-  place-items: center;
   border: 3px solid #f7f0eb;
   border-radius: 50%;
   background: #ead7c9;
   color: var(--maroon);
   font-size: 11px;
   font-weight: 700;
+}
+
+img.h-avatar {
+  display: block;
+  object-fit: cover;
 }
 
 .h-logout-form {
@@ -163,7 +204,7 @@
 .h-logout-form button {
   padding: 0;
   border: 0;
-  background: none;
+  background: transparent;
   color: var(--h-muted);
   font-size: 11px;
 }
@@ -172,18 +213,21 @@
   color: var(--maroon);
 }
 
-/* Header */
+
+/* =========================================================
+   Header
+   ========================================================= */
 
 .h-workspace {
   min-width: 0;
 }
 
 .h-topbar {
-  min-height: 74px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 20px;
+  min-height: 74px;
   padding: 18px 28px;
   border-bottom: 1px solid var(--h-border);
   background: #fff;
@@ -217,7 +261,7 @@
   width: 100%;
   border: 0;
   background: transparent;
-  color: var(--h-muted);
+  color: var(--h-text);
   font-size: 11px;
 }
 
@@ -226,10 +270,10 @@
 }
 
 .h-notification {
-  width: 34px;
-  height: 34px;
   display: grid;
   place-items: center;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -237,7 +281,10 @@
   color: var(--h-text);
 }
 
-/* Main columns */
+
+/* =========================================================
+   Main columns and shared cards
+   ========================================================= */
 
 .h-main {
   max-width: 1440px;
@@ -271,10 +318,24 @@
   background: #fff;
 }
 
-/* Composer */
+.h-feature-note {
+  margin: 12px 0 0;
+  color: var(--h-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+
+/* =========================================================
+   Post composer
+   ========================================================= */
 
 .h-composer {
   padding: 18px;
+}
+
+.h-composer form {
+  margin: 0;
 }
 
 .h-composer-heading {
@@ -291,75 +352,167 @@
 }
 
 .h-composer textarea {
-  width: 100%;
-  min-height: 80px;
   display: block;
-  resize: vertical;
+  width: 100%;
+  min-height: 90px;
   padding: 12px;
   border: 1px solid var(--h-border);
-  border-radius: 4px;
+  border-radius: 6px;
   background: #fff;
   color: var(--h-text);
+  font: inherit;
   font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
 }
 
 .h-composer textarea::placeholder {
   color: #b1a49c;
 }
 
+.h-composer textarea:focus {
+  outline: 2px solid var(--maroon);
+  outline-offset: 2px;
+}
+
 .h-composer-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-top: 12px;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 14px;
 }
 
 .h-composer-tools {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: 20px;
 }
 
-.h-composer-tools button {
+.h-photo-picker {
+  position: relative;
+}
+
+/* Keep the file input accessible while hiding its native appearance. */
+
+.h-photo-picker input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.h-composer .h-tool-control {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 5px 0;
   border: 0;
-  background: none;
-  color: #76675e;
-  font-size: 11px;
+  background: transparent;
+  color: #766e69;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
-.h-composer-tools button span {
+.h-tool-control svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.h-photo-picker svg {
   color: var(--maroon);
-  font-size: 17px;
 }
 
-.h-composer-tools button:last-child span {
-  color: #b39452;
+.h-photo-picker label:hover {
+  color: var(--maroon);
+}
+
+.h-photo-picker input:focus-visible + label {
+  outline: 2px solid var(--maroon);
+  outline-offset: 5px;
+  border-radius: 4px;
+}
+
+.h-event-control svg {
+  color: #b5934f;
+}
+
+.h-composer .h-event-control:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .h-post-button {
   flex-shrink: 0;
-  padding: 8px 16px;
+  padding: 10px 20px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--maroon);
   color: #fff;
-  font-size: 11px;
+  font: inherit;
+  font-size: 12px;
   font-weight: 700;
+  line-height: 1.4;
+  transition: background-color 0.15s;
 }
 
-.h-feature-note {
-  margin: 12px 0 0;
-  color: var(--h-muted);
-  font-size: 10px;
+.h-post-button:hover {
+  background: var(--dark, #571520);
+}
+
+.h-composer-actions > .h-post-button {
+  margin-left: auto;
+}
+
+.h-composer .errorlist {
+  margin: 10px 0;
+  padding-left: 20px;
+  color: #a31e32;
+  font-size: 12px;
   line-height: 1.5;
 }
 
-/* Feed posts */
+/* Support the earlier upload markup if it is still present. */
+
+.h-upload-field {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.h-upload-field label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.h-upload-field input {
+  max-width: 100%;
+  font-size: 12px;
+}
+
+
+/* =========================================================
+   Feed posts
+   ========================================================= */
 
 .h-post-list {
   display: flex;
@@ -369,14 +522,14 @@
 }
 
 .h-post {
-  overflow: hidden;
+  min-width: 0;
   padding: 18px;
 }
 
 .h-post-header {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 12px;
 }
 
 .h-post-avatar {
@@ -390,6 +543,7 @@
 .h-post-author h2 {
   margin: 0 0 3px;
   font: 700 14px / 1.3 "Playfair Display", Georgia, serif;
+  overflow-wrap: anywhere;
 }
 
 .h-post-author p {
@@ -413,28 +567,46 @@
 
 .h-post-body {
   margin: 15px 0 12px;
+  color: var(--h-text);
   font-size: 12px;
   line-height: 1.7;
-  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
 .h-post-image {
-  width: 100%;
-  aspect-ratio: 2.2 / 1;
   display: block;
+  width: 100%;
+  height: auto;
   border-radius: 10px;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
 }
 
+.h-post-gallery {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.h-post-gallery a {
+  display: block;
+  min-width: 0;
+  border-radius: 10px;
+}
+
+.h-post-gallery .h-post-image {
+  max-height: 500px;
+  margin: 0;
+  background: #f8f6f2;
+}
+
 .h-post-image-placeholder {
-  min-height: 210px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: 210px;
   border: 1px dashed #d8c6b8;
   border-radius: 10px;
   background: linear-gradient(135deg, #f7eee6, #eee1d5);
@@ -452,6 +624,7 @@
 
 .h-post-actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 18px;
   margin-top: 14px;
@@ -460,13 +633,236 @@
 .h-post-actions button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   padding: 0;
   border: 0;
-  background: none;
+  background: transparent;
   color: #83756d;
+  font-size: 12px;
+}
+
+.h-post-actions svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+
+/* =========================================================
+   Post options and deletion
+   ========================================================= */
+
+.h-post-menu {
+  position: relative;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.h-post-menu > summary {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: #766e69;
+  list-style: none;
+  cursor: pointer;
+}
+
+.h-post-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-post-menu > summary:hover {
+  background: #faf5f3;
+}
+
+.h-post-menu svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
+
+.h-post-menu form {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 5;
+  min-width: 140px;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--h-border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgb(40 35 35 / 10%);
+}
+
+.h-post-menu button {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--maroon);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.h-post-menu button:hover {
+  background: #f3e8ea;
+}
+
+/* Support the earlier delete-button markup. */
+
+.h-delete-form {
+  margin-left: auto;
+}
+
+.h-delete-button {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--maroon);
+  font-size: 11px;
+}
+
+.h-delete-button:hover {
+  background: #f3e8ea;
+}
+
+
+/* =========================================================
+   Comments
+   ========================================================= */
+
+.h-comments {
+  margin-top: 16px;
+}
+
+.h-comments summary {
+  color: #766e69;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.h-comment-thread > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-weight: 500;
+  list-style: none;
+}
+
+.h-comment-thread > summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-comment-thread > summary:hover {
+  color: var(--maroon);
+}
+
+.h-comment-thread > summary svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.h-comment-content {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--h-border);
+}
+
+.h-comment-list {
+  display: grid;
+  gap: 10px;
+}
+
+.h-comment {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #f8f6f2;
+  font-size: 12px;
+}
+
+.h-comment strong {
+  font-size: 12px;
+}
+
+.h-comment p {
+  margin: 5px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.h-comment small {
+  color: #998e88;
   font-size: 10px;
 }
+
+.h-comment-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.h-comment-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.h-comment-form textarea {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  min-height: 40px;
+  padding: 10px 14px;
+  border: 1px solid var(--h-border);
+  border-radius: 18px;
+  background: #faf9f7;
+  color: var(--h-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.h-comment-form textarea:focus {
+  outline: 2px solid var(--maroon);
+  outline-offset: 2px;
+}
+
+.h-comment-submit {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 18px;
+  background: #f3e8ea;
+  color: var(--maroon);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.h-comment-submit:hover {
+  background: #ead6da;
+}
+
+
+/* =========================================================
+   Empty feed and pagination
+   ========================================================= */
 
 .h-empty-feed {
   padding: 30px;
@@ -474,14 +870,37 @@
 }
 
 .h-empty-feed h2 {
-  font: 700 22px "Playfair Display", Georgia, serif;
+  font: 700 22px / 1.3 "Playfair Display", Georgia, serif;
 }
 
 .h-empty-feed p {
   color: var(--h-muted);
+  line-height: 1.6;
 }
 
-/* Campus highlights */
+.h-feed-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 12px;
+}
+
+.h-feed-pagination a {
+  color: var(--maroon);
+  text-decoration: none;
+}
+
+.h-feed-pagination a:hover {
+  text-decoration: underline;
+}
+
+
+/* =========================================================
+   Campus highlights
+   ========================================================= */
 
 .h-right-column {
   display: flex;
@@ -531,7 +950,10 @@
   font-size: 11px;
 }
 
-/* Other tabs */
+
+/* =========================================================
+   Other tabs
+   ========================================================= */
 
 .h-section-placeholder {
   padding: 36px;
@@ -547,7 +969,7 @@
 
 .h-section-placeholder h2 {
   margin: 15px 0;
-  font: 700 32px "Playfair Display", Georgia, serif;
+  font: 700 32px / 1.3 "Playfair Display", Georgia, serif;
 }
 
 .h-section-placeholder p {
@@ -555,7 +977,10 @@
   line-height: 1.7;
 }
 
-/* Responsive layout */
+
+/* =========================================================
+   Responsive layout — keep these queries at the bottom
+   ========================================================= */
 
 @media (max-width: 1100px) {
   .h-feed-layout {
@@ -600,7 +1025,9 @@
   }
 
   .h-nav-icon {
-    font-size: 17px;
+    width: 20px;
+    height: 20px;
+    flex-basis: 20px;
   }
 
   .h-account {
@@ -638,23 +1065,59 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .h-composer,
+  .h-post {
+    padding: 14px;
+  }
+
+  .h-composer-heading {
+    align-items: flex-start;
+  }
+
+  .h-composer-tools {
+    gap: 12px;
+  }
+
+  .h-composer .h-tool-control {
+    gap: 5px;
+    font-size: 11px;
+  }
+
+  .h-post-button {
+    padding: 9px 12px;
+    font-size: 11px;
+  }
+
   .h-post-header {
     flex-wrap: wrap;
+    gap: 9px;
+  }
+
+  .h-post-author {
+    flex: 1;
   }
 
   .h-post-kind {
     margin-left: 43px;
   }
 
-  .h-composer-tools {
-    gap: 10px;
+  .h-comment-form {
+    gap: 6px;
   }
 
-  .h-post-button {
-    padding: 8px 10px;
+  .h-comment-form textarea {
+    padding: 9px 11px;
+  }
+
+  .h-comment-submit {
+    padding: 10px;
   }
 
   .h-section-placeholder {
     padding: 24px;
+  }
+
+  .h-section-placeholder h2 {
+    font-size: 26px;
   }
 }

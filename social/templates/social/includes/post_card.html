@@ -1,72 +1,129 @@
-{% load static %}
-
-<article class="h-card h-post">
+<article class="h-card h-post" id="post-{{ post.pk }}">
   <header class="h-post-header">
-    <span class="h-avatar h-post-avatar" aria-hidden="true">
-      {{ post.author_initials }}
-    </span>
+    {% if post.author.profile.picture_url %}
+      <img
+        class="h-avatar h-post-avatar"
+        src="{{ post.author.profile.picture_url }}"
+        alt=""
+        loading="lazy"
+        referrerpolicy="no-referrer"
+      >
+    {% else %}
+      <span class="h-avatar h-post-avatar" aria-hidden="true">
+        {{ post.author_initials }}
+      </span>
+    {% endif %}
 
     <div class="h-post-author">
       <h2>{{ post.author_name }}</h2>
 
       <p>
-        {{ post.author_label }}
+        BC Student
         <span aria-hidden="true"> · </span>
-        {{ post.time_label }}
+        {{ post.created_at|timesince }} ago
       </p>
     </div>
 
-    <span class="h-post-kind">{{ post.kind }}</span>
+      {% if post.author_id == user.pk %}
+      <details class="h-post-menu">
+        <summary aria-label="Post options">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.5"/>
+            <circle cx="12" cy="12" r="1.5"/>
+            <circle cx="19" cy="12" r="1.5"/>
+          </svg>
+        </summary>
+
+        <form
+          method="post"
+          action="{% url 'delete_post' post.pk %}"
+        >
+          {% csrf_token %}
+
+          <button type="submit">
+            Delete post
+          </button>
+        </form>
+      </details>
+    {% endif %}
   </header>
 
-  <p class="h-post-body">{{ post.body }}</p>
-
-  {% if post.image_path %}
-    <img
-      class="h-post-image"
-      src="{% static post.image_path %}"
-      alt="{{ post.image_alt }}"
-      loading="lazy"
-    >
-  {% elif post.image_placeholder %}
-    <div class="h-post-image-placeholder">
-      <span aria-hidden="true">▧</span>
-      <p>A club photo can appear here</p>
+  {% if post.body %}
+    <div class="h-post-body">
+      {{ post.body|linebreaksbr }}
     </div>
   {% endif %}
 
-  <footer class="h-post-actions">
-    <button type="button" title="Likes coming soon" disabled>
-      <svg
-        viewBox="0 0 24 24"
-        width="17"
-        height="17"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        aria-hidden="true"
-      >
-        <path d="M7 10v10H3V10h4Z"/>
-        <path d="M7 10l5-7c2 0 2 2 1 6h6a2 2 0 0 1 2 2l-2 7a3 3 0 0 1-3 2H7"/>
-      </svg>
+  {% if post.images.all %}
+    <div class="h-post-gallery">
+      {% for photo in post.images.all %}
+        <a
+          href="{{ photo.image.url }}"
+          target="_blank"
+          rel="noopener"
+        >
+          <img
+            class="h-post-image"
+            src="{{ photo.image.url }}"
+            alt="Photo {{ forloop.counter }} attached to {{ post.author_name }}'s post"
+            loading="lazy"
+          >
+        </a>
+      {% endfor %}
+    </div>
+  {% endif %}
 
-      <span>{{ post.likes_count }} likes</span>
-    </button>
-
-    <button type="button" title="Comments coming soon" disabled>
-      <svg
-        viewBox="0 0 24 24"
-        width="17"
-        height="17"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        aria-hidden="true"
-      >
+  <section class="h-comments" aria-label="Post comments">
+  <details class="h-comment-thread">
+    <summary>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M4 4h16v13H8l-4 4V4Z"/>
       </svg>
 
-      <span>{{ post.comments_count }} comments</span>
-    </button>
-  </footer>
+      <span>
+        {{ post.comments.all|length }}
+        Comment{{ post.comments.all|length|pluralize }}
+      </span>
+    </summary>
+
+    <div class="h-comment-content">
+      <div class="h-comment-list">
+        {% for comment in post.comments.all %}
+          <div class="h-comment">
+            <strong>{{ comment.author_name }}</strong>
+            <p>{{ comment.body|linebreaksbr }}</p>
+            <small>{{ comment.created_at|timesince }} ago</small>
+          </div>
+        {% empty %}
+          <p class="h-feature-note">Be the first to comment.</p>
+        {% endfor %}
+      </div>
+
+      <form
+        class="h-comment-form"
+        method="post"
+        action="{% url 'add_comment' post.pk %}"
+      >
+        {% csrf_token %}
+
+        <label class="h-visually-hidden" for="comment-{{ post.pk }}">
+          Write a comment
+        </label>
+
+        <textarea
+          id="comment-{{ post.pk }}"
+          name="body"
+          rows="1"
+          maxlength="1000"
+          placeholder="Write a comment..."
+          required
+        ></textarea>
+
+        <button class="h-comment-submit" type="submit">
+          Send
+        </button>
+      </form>
+    </div>
+  </details>
+</section>
 </article>
