@@ -2,7 +2,7 @@
 
 A Django project with a screenshot-inspired landing page and Google OAuth sign-in restricted to verified Boston College Google Workspace accounts (`@bc.edu`). Credentials are entered on Google’s website; this app does not collect passwords.
 
-Home, Connections, Marketplace, Communities & Clubs, Events, and Profile require login and currently show placeholder content.
+All campus pages require login. Home supports feed posts, and Marketplace supports student listings. Connections, Communities & Clubs, Events, and Profile currently show placeholder content.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ Visit http://127.0.0.1:8000/. No build step is needed. In Django, `social/templa
 ## Next Django steps
 
 1. Configure Google OAuth as described below.
-2. Add models for profiles, connections, listings, clubs, and events in `social/models.py` (or split into dedicated apps as features grow).
+2. Add models for connections, clubs, and events in `social/models.py` (or split into dedicated apps as features grow).
 3. Replace the placeholder sections with database-backed views, forms, and templates.
 4. Move `SECRET_KEY`, `DEBUG`, and hosts to environment-based production settings before deployment.
 
@@ -65,3 +65,21 @@ Successful login creates a Django session and redirects to `/home/`. Sign-out us
 For deployment, register your HTTPS callback URI, set `GOOGLE_REDIRECT_URI` accordingly, provide `DJANGO_SECRET_KEY`, disable `DEBUG`, configure `ALLOWED_HOSTS`, and enable secure session/CSRF cookies.
 
 Run the mocked authentication tests with `python manage.py test social`. Real Google login requires your own configured OAuth client.
+
+
+## Marketplace
+
+Visit `/marketplace/` after signing in. Students can post a title, nonnegative price,
+category, description, and required photo; browse available items newest first;
+search titles and descriptions; and filter by category. Listing detail pages show
+the item and seller. Only the seller can edit, delete, or mark an item as sold.
+Sold items disappear from browsing, search, and buyer detail pages; sellers can
+still access their own sold detail page by its URL. Direct messaging is not yet implemented.
+
+Run `python manage.py migrate` before using the marketplace. Photos use the existing
+`MEDIA_ROOT` / `MEDIA_URL` configuration, with JPEG, PNG, and WebP uploads limited
+to 5 MB and 20 megapixels. Django serves media locally with `DEBUG=True`; configure
+persistent media storage and serving for deployment. Replacing or deleting a
+listing removes its old photo after the database transaction commits.
+
+Run marketplace acceptance and permission tests with `python manage.py test social`.

@@ -1,0 +1,22 @@
+{% extends "social/marketplace_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% url 'marketplace' %}">← Back to marketplace</a>
+<article class="h-card m-detail">
+  <img class="m-detail-photo" src="{{ listing.photo.url }}" alt="{{ listing.title }}">
+  <div class="m-detail-body">
+    <p class="m-category">{{ listing.get_category_display }}</p>
+    <h2>{{ listing.title }}</h2>
+    <p class="m-price">${{ listing.price }}</p>
+    {% if listing.is_sold %}<p class="m-sold" role="status">Sold · Hidden from the marketplace</p>{% endif %}
+    <div class="m-description">{{ listing.description|linebreaks }}</div>
+    <div class="m-seller"><strong>Listed by {{ listing.seller_name }}</strong><p class="m-muted">{{ listing.created_at|date:"M j, Y" }}</p></div>
+    {% if listing.seller_id == user.pk %}
+      <div class="m-actions">
+        <a class="m-button m-button-light" href="{% url 'listing_edit' listing.pk %}">Edit listing</a>
+        {% if not listing.is_sold %}<form method="post" action="{% url 'listing_sold' listing.pk %}">{% csrf_token %}<button class="m-button" type="submit">Mark as sold</button></form>{% endif %}
+      </div>
+      <details class="m-delete"><summary>Delete listing</summary><p>Permanently delete this listing and its photo?</p><form method="post" action="{% url 'listing_delete' listing.pk %}">{% csrf_token %}<button class="m-button" type="submit">Yes, delete listing</button></form></details>
+    {% endif %}
+  </div>
+</article>
+{% endblock %}

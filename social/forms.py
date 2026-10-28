@@ -1,4 +1,6 @@
 from django import forms
+
+from .models import Listing
 #for creating posts on main page
 #Posts currently don't have a size limit, this should be changed later in development
 #Future features to implement:
@@ -87,3 +89,28 @@ class PostForm(forms.Form):
 
 class CommentForm(forms.Form):
     body = forms.CharField(max_length=1000)
+
+
+class ListingForm(forms.ModelForm):
+    class Meta:
+        model = Listing
+        fields = ["title", "price", "category", "description", "photo"]
+        widgets = {
+            "title": forms.TextInput(attrs={"placeholder": "e.g. Desk lamp", "autofocus": True}),
+            "price": forms.NumberInput(attrs={"min": "0", "step": "0.01", "placeholder": "0.00"}),
+            "description": forms.Textarea(attrs={"rows": 5, "placeholder": "Describe the item, its condition, and pickup details."}),
+            "photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+        }
+        help_texts = {"photo": "Upload a JPEG, PNG, or WebP photo (up to 5 MB)."}
+
+    def clean_photo(self):
+        photo = self.cleaned_data["photo"]
+        if not getattr(photo, "content_type", None):
+            return photo  # Keep the existing photo when editing without a replacement.
+        if photo.size > 5 * 1024 * 1024:
+            raise forms.ValidationError("The photo must be 5 MB or smaller.")
+        if photo.image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise forms.ValidationError("Use a JPEG, PNG, or WebP photo.")
+        if photo.image.width * photo.image.height > 20_000_000:
+            raise forms.ValidationError("The photo must be 20 megapixels or smaller.")
+        return photo

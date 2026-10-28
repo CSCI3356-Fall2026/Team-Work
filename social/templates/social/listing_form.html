@@ -1,0 +1,24 @@
+{% extends "social/marketplace_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% url 'marketplace' %}">← Back to marketplace</a>
+<section class="h-card m-form-card">
+  <p class="h-eyebrow">Eagle Exchange</p>
+  <h2>{% if listing %}Edit listing{% else %}New listing{% endif %}</h2>
+  <p class="m-muted">Give your item a new home on campus. All fields are required.</p>
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+      <div class="m-field">
+        {{ field.label_tag }}
+        {% if field.name == 'photo' and listing %}<img class="m-current-photo" src="{{ listing.photo.url }}" alt="Current listing photo"><span class="m-muted">Keep this photo or choose a replacement.</span>{% endif %}
+        {{ field }}
+        {% if field.help_text %}<small class="m-muted">{{ field.help_text }}</small>{% endif %}
+        {{ field.errors }}
+      </div>
+    {% endfor %}
+    {% if form.errors %}<p class="m-muted" role="alert">Please correct the errors above. If you selected a new photo, select it again before submitting.</p>{% endif %}
+    <div class="m-actions"><button class="m-button" type="submit">{% if listing %}Save changes{% else %}Post listing{% endif %}</button><a class="m-button m-button-light" href="{% if listing %}{% url 'listing_detail' listing.pk %}{% else %}{% url 'marketplace' %}{% endif %}">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}

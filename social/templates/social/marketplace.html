@@ -1,0 +1,45 @@
+{% extends "social/marketplace_base.html" %}
+{% block app_content %}
+<div class="m-toolbar">
+  <nav class="m-categories" aria-label="Listing categories">
+    <a href="{% url 'marketplace' %}?q={{ query|urlencode }}" {% if not category %}aria-current="page"{% endif %}>All Products</a>
+    {% for value, label in categories %}
+      <a href="{% url 'marketplace' %}?category={{ value|urlencode }}&amp;q={{ query|urlencode }}" {% if category == value %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  <a class="m-button m-button-gold" href="{% url 'listing_create' %}"><span aria-hidden="true">＋</span> New listing</a>
+</div>
+<form class="m-search" method="get" action="{% url 'marketplace' %}" role="search">
+  <label class="h-visually-hidden" for="listing-search">Search listings</label>
+  <input id="listing-search" type="search" name="q" value="{{ query }}" placeholder="Search textbook titles, dorm tables, hoodies…">
+  {% if category %}<input type="hidden" name="category" value="{{ category }}">{% endif %}
+  <button class="m-button" type="submit">Search</button>
+</form>
+<p class="m-result-count">{{ listings.paginator.count }} available listing{{ listings.paginator.count|pluralize }}{% if query %} matching “{{ query }}”{% endif %} · Newest first</p>
+<div class="m-grid">
+  {% for listing in listings %}
+    <article class="h-card m-listing">
+      <a class="m-photo-link" href="{% url 'listing_detail' listing.pk %}"><img class="m-photo" src="{{ listing.photo.url }}" alt="{{ listing.title }}" loading="lazy"></a>
+      <div class="m-card-body">
+        <h2><a href="{% url 'listing_detail' listing.pk %}">{{ listing.title }}</a></h2>
+        <p class="m-category">{{ listing.get_category_display }}</p>
+        <div class="m-card-footer"><strong class="m-price">${{ listing.price }}</strong><span>By {{ listing.seller_name }}</span></div>
+        {% if listing.seller_id == user.pk %}<a class="m-manage" href="{% url 'listing_detail' listing.pk %}">Manage your listing →</a>{% endif %}
+      </div>
+    </article>
+  {% empty %}
+    <div class="h-card m-empty">
+      <span class="m-empty-icon" aria-hidden="true">⌕</span>
+      {% if query or category %}<h2>No results</h2><p>Try another keyword or browse all categories.</p><a class="m-button" href="{% url 'marketplace' %}">Clear filters</a>
+      {% else %}<h2>Pass it along</h2><p>A campus space for textbooks, furniture, and everyday finds.<br>Have something another Eagle could use? Post the first listing.</p><a class="m-button" href="{% url 'listing_create' %}">New listing</a>{% endif %}
+    </div>
+  {% endfor %}
+</div>
+{% if listings.has_other_pages %}
+<nav class="h-feed-pagination" aria-label="Listing pages">
+  {% if listings.has_previous %}<a href="?p={{ listings.previous_page_number }}&amp;q={{ query|urlencode }}&amp;category={{ category|urlencode }}">← Previous</a>{% endif %}
+  <span>Page {{ listings.number }} of {{ listings.paginator.num_pages }}</span>
+  {% if listings.has_next %}<a href="?p={{ listings.next_page_number }}&amp;q={{ query|urlencode }}&amp;category={{ category|urlencode }}">Next →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

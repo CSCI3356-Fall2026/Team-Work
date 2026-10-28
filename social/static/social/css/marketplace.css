@@ -1,0 +1,51 @@
+.m-toolbar, .m-categories, .m-actions, .m-card-footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.m-toolbar { justify-content: space-between; margin-bottom: 20px; }
+.m-categories { gap: 7px; }
+.m-categories a, .m-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 14px; border: 1px solid var(--h-border); border-radius: 8px; background: white; color: var(--h-text); font-size: 12px; text-decoration: none; line-height: 1.4; }
+.m-categories a:hover, .m-button-light:hover { background: #f3e8ea; }
+.m-categories a[aria-current], .m-button { background: var(--maroon); color: white; border-color: transparent; }
+.m-button:hover { filter: brightness(.93); }
+.m-button-gold { background: #b59454; font-weight: 700; }
+.m-button-light { background: #faf8f5; color: var(--h-text); border-color: var(--h-border); }
+.m-search { display: flex; gap: 10px; max-width: 600px; }
+.m-search input { min-width: 0; flex: 1; border: 1px solid var(--h-border); border-radius: 8px; padding: 10px 14px; background: white; color: var(--h-text); }
+.m-result-count { margin: 16px 0; color: #76675f; font-size: 12px; }
+.m-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.m-listing { overflow: hidden; }
+.m-photo-link { display: block; overflow: hidden; background: #eee7df; }
+.m-photo { display: block; width: 100%; aspect-ratio: 2.45; object-fit: cover; transition: transform .2s; }
+.m-photo-link:hover .m-photo { transform: scale(1.025); }
+.m-card-body { padding: 16px; }
+.m-listing h2 { margin: 0 0 5px; font: 700 17px/1.4 "Playfair Display", Georgia, serif; overflow-wrap: anywhere; }
+.m-listing h2 a { color: inherit; text-decoration: none; }
+.m-listing h2 a:hover { color: var(--maroon); }
+.m-category { margin: 0 0 12px; color: #967232; font-size: 12px; font-weight: 600; }
+.m-card-footer { justify-content: space-between; }
+.m-card-footer span { color: #76675f; font-size: 11px; overflow-wrap: anywhere; }
+.m-price { margin: 0; color: var(--maroon); font: 700 24px/1.4 "Playfair Display", Georgia, serif; }
+.m-manage { display: inline-block; margin-top: 10px; color: var(--maroon); font-size: 12px; }
+.m-empty { grid-column: 1 / -1; padding: 60px 24px; text-align: center; }
+.m-empty-icon { font: 48px Georgia, serif; color: #b59454; }
+.m-empty h2, .m-form-card h2, .m-detail h2 { font: 700 30px/1.3 "Playfair Display", Georgia, serif; margin: 12px 0; overflow-wrap: anywhere; }
+.m-empty p { color: #76675f; line-height: 1.8; margin-bottom: 24px; }
+.m-back { display: inline-block; margin-bottom: 20px; color: var(--maroon); text-decoration: none; }
+.m-form-card { max-width: 700px; margin: 0 auto; padding: 28px; }
+.m-muted { color: #76675f; font-size: 13px; line-height: 1.6; }
+.m-field { display: grid; gap: 8px; margin: 22px 0; }
+.m-field label { font-weight: 600; }
+.m-field input, .m-field select, .m-field textarea { width: 100%; min-width: 0; padding: 12px; border: 1px solid #d5c8bc; border-radius: 8px; background: white; color: var(--h-text); font: inherit; }
+.m-field textarea { resize: vertical; }
+.m-field input:focus-visible, .m-field select:focus-visible, .m-field textarea:focus-visible, .m-search input:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+.m-field .errorlist, .m-form-card > form > .errorlist { margin: 0; padding-left: 20px; color: #a31e32; font-size: 13px; }
+.m-current-photo { width: 150px; max-height: 120px; object-fit: cover; border-radius: 8px; }
+.m-detail { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); overflow: hidden; }
+.m-detail-photo { width: 100%; max-height: 700px; height: 100%; object-fit: contain; background: #eee7df; }
+.m-detail-body { padding: 32px; min-width: 0; }
+.m-description { line-height: 1.8; overflow-wrap: anywhere; margin: 24px 0; }
+.m-seller { border-top: 1px solid var(--h-border); padding-top: 20px; margin: 24px 0; }
+.m-actions form { margin: 0; }
+.m-sold { padding: 12px; background: #f3e8ea; color: var(--maroon); border-radius: 8px; }
+.m-delete { margin-top: 24px; color: var(--maroon); font-size: 12px; }
+.m-delete summary { cursor: pointer; }
+@media (max-width: 950px) { .m-detail { grid-template-columns: minmax(0, 1fr); } .m-detail-photo { max-height: 450px; } }
+@media (max-width: 600px) { .m-grid { grid-template-columns: minmax(0, 1fr); } .m-toolbar { align-items: flex-start; } .m-photo { aspect-ratio: 2; } .m-form-card, .m-detail-body { padding: 20px; } }

@@ -2,6 +2,7 @@ from functools import partial
 from uuid import uuid4
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
@@ -104,4 +105,48 @@ def delete_post_image_file(sender, instance, using, **kwargs):
                 instance.image.name,
             ),
             using=using,
+        )
+
+
+def listing_photo_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"listings/{instance.seller_id}/{uuid4().hex}.{extension}"
+
+
+class Listing(models.Model):
+    class Category(models.TextChoices):
+        TEXTBOOKS = "textbooks", "Textbooks"
+        DORM_DECOR = "dorm-decor", "Dorm Decor"
+        APPAREL = "apparel", "BC Apparel"
+        TICKETS = "tickets", "Event Tickets"
+        ELECTRONICS = "electronics", "Electronics"
+        OTHER = "other", "Other"
+
+    seller = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="listings"
+    )
+    title = models.CharField(max_length=150)
+    price = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
+    category = models.CharField(max_length=20, choices=Category.choices)
+    description = models.TextField(max_length=5000)
+    photo = models.ImageField(upload_to=listing_photo_path)
+    is_sold = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    @property
+    def seller_name(self):
+        return self.seller.get_full_name().strip() or self.seller.email.split("@")[0] or self.seller.username
+
+    def __str__(self):
+        return self.title
+
+
+@receiver(post_delete, sender=Listing)
+def delete_listing_photo(sender, instance, using, **kwargs):
+    if instance.photo.name:
+        transaction.on_commit(
+            partial(instance.photo.storage.delete, instance.photo.name), using=using
         )
