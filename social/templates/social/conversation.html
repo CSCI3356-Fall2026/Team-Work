@@ -1,0 +1,55 @@
+{% extends "social/app_base.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block app_content %}
+  <section class="h-card h-messaging h-thread">
+    <a class="h-back-link" href="{% url 'message_inbox' %}">← Back to messages</a>
+    <div class="h-thread-heading">
+      <div>
+        <span class="h-eyebrow">{% if members|length > 2 %}GROUP CONVERSATION{% elif listing %}MARKETPLACE MESSAGE{% else %}DIRECT MESSAGE{% endif %}</span>
+        <h2>{{ title }}</h2>
+        <p>
+          {% for member in members %}
+            {% if not forloop.first %} · {% endif %}
+            {{ member.user.get_full_name|default:member.user.email }}
+          {% endfor %}
+        </p>
+      </div>
+    </div>
+
+    {% if listing %}
+      <aside class="h-thread-listing" aria-label="Marketplace listing">
+        {% if listing_visible %}<a class="h-thread-listing-card" href="{% url 'listing_detail' listing.pk %}">{% else %}<div class="h-thread-listing-card">{% endif %}
+          <img src="{{ listing.photo.url }}" alt="" loading="lazy">
+          <span>
+            <small>MARKETPLACE LISTING{% if listing.is_sold %} · SOLD{% endif %}</small>
+            <strong>{{ listing.title }}</strong>
+            <span>${{ listing.price }} · Listed by {{ listing.seller_name }}</span>
+          </span>
+        {% if listing_visible %}</a>{% else %}</div>{% endif %}
+      </aside>
+    {% endif %}
+
+    <div class="h-thread-messages" aria-label="Conversation messages">
+      {% for message in thread_messages %}
+        <article class="h-thread-message{% if message.sender_id == user.id %} h-thread-message-mine{% endif %}">
+          <div class="h-thread-message-meta">
+            <strong>{{ message.sender.get_full_name|default:message.sender.email }}</strong>
+            <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"M j, Y · g:i A" }}</time>
+          </div>
+          <p>{{ message.body|linebreaksbr }}</p>
+        </article>
+      {% empty %}
+        <p class="h-message-empty">No messages in this conversation yet.</p>
+      {% endfor %}
+    </div>
+
+    <form class="h-reply-form" method="post">
+      {% csrf_token %}
+      <label for="reply-body">Write a reply</label>
+      <textarea id="reply-body" name="body" rows="3" maxlength="4000" required></textarea>
+      <button class="h-message-button" type="submit">Send</button>
+    </form>
+  </section>
+{% endblock %}

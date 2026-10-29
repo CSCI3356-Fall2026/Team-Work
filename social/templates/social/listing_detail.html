@@ -16,6 +16,32 @@
         {% if not listing.is_sold %}<form method="post" action="{% url 'listing_sold' listing.pk %}">{% csrf_token %}<button class="m-button" type="submit">Mark as sold</button></form>{% endif %}
       </div>
       <details class="m-delete"><summary>Delete listing</summary><p>Permanently delete this listing and its photo?</p><form method="post" action="{% url 'listing_delete' listing.pk %}">{% csrf_token %}<button class="m-button" type="submit">Yes, delete listing</button></form></details>
+      <p class="m-muted m-inbox-note">
+        {% if buyer_conversation_count %}
+          {{ buyer_conversation_count }} buyer{{ buyer_conversation_count|pluralize }} messaged you about this item.
+          <a href="{% url 'message_inbox' %}?q={{ listing.title|urlencode }}">View messages →</a>
+        {% else %}
+          When buyers message you about this item, the conversation will appear in <a href="{% url 'message_inbox' %}">Messages</a>.
+        {% endif %}
+      </p>
+    {% elif not listing.is_sold %}
+      <section class="m-contact" id="contact" aria-labelledby="contact-title">
+        <h3 id="contact-title">Message {{ listing.seller_name }}</h3>
+        {% if existing_conversation %}
+          <p class="m-muted">
+            You've already messaged about this item.
+            <a href="{% url 'message_conversation' existing_conversation.pk %}">Open conversation →</a>
+          </p>
+        {% else %}
+          <p class="m-muted">Ask a question or arrange a pickup. Only you and the seller can see this conversation.</p>
+        {% endif %}
+        <form method="post" action="{% url 'listing_message' listing.pk %}">
+          {% csrf_token %}
+          <label class="h-visually-hidden" for="contact-body">Your message</label>
+          <textarea id="contact-body" name="body" rows="3" maxlength="4000" required>{% if not existing_conversation %}{{ default_message }}{% endif %}</textarea>
+          <button class="m-button" type="submit">Send message</button>
+        </form>
+      </section>
     {% endif %}
   </div>
 </article>

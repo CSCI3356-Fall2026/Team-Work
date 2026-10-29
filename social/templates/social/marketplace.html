@@ -24,7 +24,8 @@
         <h2><a href="{% url 'listing_detail' listing.pk %}">{{ listing.title }}</a></h2>
         <p class="m-category">{{ listing.get_category_display }}</p>
         <div class="m-card-footer"><strong class="m-price">${{ listing.price }}</strong><span>By {{ listing.seller_name }}</span></div>
-        {% if listing.seller_id == user.pk %}<a class="m-manage" href="{% url 'listing_detail' listing.pk %}">Manage your listing →</a>{% endif %}
+        {% if listing.seller_id == user.pk %}<a class="m-manage" href="{% url 'listing_detail' listing.pk %}">Manage your listing →</a>
+        {% else %}<a class="m-button m-button-light m-message-seller" href="{% url 'listing_detail' listing.pk %}#contact"><span aria-hidden="true">✉</span> Message seller</a>{% endif %}
       </div>
     </article>
   {% empty %}
