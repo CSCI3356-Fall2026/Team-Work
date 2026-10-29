@@ -1,17 +1,21 @@
+
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
+from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
-from .forms import CommentForm, ListingForm, PostForm, ProfileForm
+from .forms import EventForm, CommentForm, ListingForm, PostForm, ProfileForm
 from .models import (
+    Event,
+    EventRSVP,
     Comment,
     Connection,
     Conversation,
@@ -123,7 +127,10 @@ def app_context(request, page):
 def page(request, page, post_form=None):
     context = app_context(request, page)
     if page == "home":
-        feed_page = Paginator(feed_posts(), 20).get_page(
+        feed_page = Paginator(sorted(
+            list(feed_posts()) + list(event_queryset()),
+            key=lambda item: (item.created_at, item.pk), reverse=True,
+        ), 20).get_page(
             request.GET.get("feed_page")
         )
 
@@ -777,3 +784,97 @@ def listing_message(request, listing_id):
 
     messages.success(request, f"Message sent to {listing.seller_name}.")
     return redirect("message_conversation", conversation_id=conversation.pk)
+
+
+# Events and RSVPs: all students can browse; only the organizer can manage an event.
+def event_queryset():
+    return Event.objects.select_related("organizer").annotate(
+        going_count=Count("rsvps", filter=Q(rsvps__status=EventRSVP.Status.GOING))
+    ).order_by("starts_at", "pk")
+
+
+@login_required
+def events(request):
+    context = app_context(request, "events")
+    query = request.GET.get("q", "").strip()[:150]
+    scope = request.GET.get("scope", "suggested")
+    if scope not in {"suggested", "upcoming", "mine", "rsvped", "past"}:
+        scope = "suggested"
+    items = event_queryset()
+    if scope == "mine":
+        items = items.filter(organizer=request.user)
+    elif scope == "rsvped":
+        items = items.filter(rsvps__user=request.user, rsvps__status__in=["going", "interested"])
+    elif scope == "past":
+        items = items.filter(starts_at__lt=timezone.now()).order_by("-starts_at", "-pk")
+    else:
+        items = items.filter(starts_at__gte=timezone.now())
+    interests = [tag for tag in request.user.profile.interests if tag in Profile.INTERESTS]
+    if scope == "suggested":
+        # Quoted JSON strings match complete tags, not partial words (SQLite compatible).
+        match = Q(pk__in=[])
+        for interest in interests:
+            match |= Q(tags__icontains='"' + interest + '"')
+        items = items.filter(match)
+    if query:
+        items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
+    context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
+    return render(request, "social/events.html", context)
+
+
+@login_required
+def event_detail(request, event_id):
+    event = get_object_or_404(event_queryset(), pk=event_id)
+    context = app_context(request, "events")
+    context.update({
+        "event": event, "title": event.title,
+        "rsvp": event.rsvps.filter(user=request.user).first(),
+        "rsvp_choices": EventRSVP.Status.choices,
+        "attendees": event.rsvps.filter(status=EventRSVP.Status.GOING).select_related("user"),
+    })
+    return render(request, "social/event_detail.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def event_form(request, event_id=None):
+    event = get_object_or_404(Event, pk=event_id, organizer=request.user) if event_id else None
+    form = EventForm(request.POST if request.method == "POST" else None, instance=event)
+    if request.method == "POST" and form.is_valid():
+        saved = form.save(commit=False)
+        saved.organizer = request.user
+        saved.save()
+        messages.success(request, "Event updated. Existing RSVPs are kept." if event else "Event published to the campus feed.")
+        return redirect("event_detail", event_id=saved.pk)
+    context = app_context(request, "events")
+    context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
+    return render(request, "social/event_form.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def event_delete(request, event_id):
+    event = get_object_or_404(Event, pk=event_id, organizer=request.user)
+    if request.method == "POST":
+        event.delete()
+        messages.success(request, "Event deleted. Its RSVPs were removed too.")
+        return redirect("events")
+    context = app_context(request, "events")
+    context.update({"event": event, "title": "Delete event"})
+    return render(request, "social/event_confirm_delete.html", context)
+
+
+@login_required
+@require_POST
+def event_rsvp(request, event_id):
+    event = get_object_or_404(Event, pk=event_id)
+    status = request.POST.get("status")
+    if status == "remove":
+        event.rsvps.filter(user=request.user).delete()
+        messages.success(request, "Your RSVP was removed.")
+    elif status in EventRSVP.Status.values:
+        EventRSVP.objects.update_or_create(event=event, user=request.user, defaults={"status": status})
+        messages.success(request, "Your RSVP was saved. You can change it at any time.")
+    else:
+        return HttpResponseBadRequest("Choose a valid RSVP response.")
+    return redirect("event_detail", event_id=event.pk)

@@ -1,0 +1,8 @@
+{% extends "social/app_base.html" %}
+{% load static %}
+{% block title %}{{ title }}{% endblock %}
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/css/marketplace.css' %}">
+  <link rel="stylesheet" href="{% static 'social/css/events.css' %}">
+{% endblock %}

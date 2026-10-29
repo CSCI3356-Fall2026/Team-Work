@@ -1,0 +1,16 @@
+<article class="h-card h-post" aria-labelledby="event-{{ event.pk }}-title">
+  <p class="h-eyebrow">Campus event · {{ event.going_count }} going</p>
+  <h2 id="event-{{ event.pk }}-title"><a href="{% url 'event_detail' event.pk %}">{{ event.title }}</a></h2>
+  <p><strong>{{ event.starts_at|date:"D, M j, Y · g:i A" }}</strong> · Boston time</p>
+  <p>{{ event.location }}</p>
+  <p>{{ event.description|truncatechars:160 }}</p>
+  <p class="h-feature-note">Hosted by {{ event.organizer.get_full_name|default:"BC student" }}</p>
+  {% include "social/includes/event_tags.html" %}
+  <div class="e-actions">
+    <a href="{% url 'event_detail' event.pk %}">View event &amp; RSVP</a>
+    {% if event.organizer_id == user.pk %}
+      <a href="{% url 'event_edit' event.pk %}">Edit event</a>
+      <a href="{% url 'event_delete' event.pk %}">Delete event</a>
+    {% endif %}
+  </div>
+</article>

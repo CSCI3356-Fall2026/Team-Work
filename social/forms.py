@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Listing, Profile
+from .models import Event, Listing, Profile
 #for creating posts on main page
 #Posts currently don't have a size limit, this should be changed later in development
 #Future features to implement:
@@ -195,4 +195,27 @@ class ProfileForm(forms.ModelForm):
         return {
             name: self.data.getlist(name) if name == "interests" else self.data.get(name, "")
             for name in self.DRAFT_FIELDS
+        }
+
+
+class EventForm(forms.ModelForm):
+    tags = forms.MultipleChoiceField(
+        choices=[(interest, interest) for interest in Profile.INTERESTS],
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Interest tags",
+        help_text="Optional. Students with any of these interests will see this event in Suggested.",
+    )
+
+    class Meta:
+        model = Event
+        fields = ["title", "starts_at", "location", "description", "tags"]
+        labels = {"starts_at": "Date and time"}
+        widgets = {
+            "starts_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
+            "description": forms.Textarea(attrs={"rows": 5}),
+        }
+        help_texts = {
+            "starts_at": "Boston time (America/New_York).",
+            "description": "Tell students what to expect. Up to 2,000 characters.",
         }
