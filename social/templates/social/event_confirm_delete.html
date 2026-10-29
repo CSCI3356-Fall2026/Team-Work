@@ -1,0 +1,8 @@
+{% extends "social/events_base.html" %}
+{% block app_content %}
+<section class="h-card m-form-card">
+  <h2>Delete this event?</h2><p><strong>{{ event.title }}</strong></p>
+  <p class="m-muted">This permanently removes the event from Campus Events and the home feed, along with all RSVPs. This cannot be undone.</p>
+  <form method="post">{% csrf_token %}<div class="m-actions"><button class="m-button" type="submit">Yes, delete event</button><a class="m-button m-button-light" href="{% url 'event_detail' event.pk %}">Cancel — keep event</a></div></form>
+</section>
+{% endblock %}

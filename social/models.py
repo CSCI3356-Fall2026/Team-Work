@@ -325,3 +325,35 @@ class Connection(models.Model):
 
     def __str__(self):
         return f"{self.from_user} → {self.to_user} ({self.status})"
+
+
+class Event(models.Model):
+    organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="events")
+    title = models.CharField(max_length=150)
+    starts_at = models.DateTimeField()
+    location = models.CharField(max_length=200)
+    description = models.TextField(max_length=2000)
+    tags = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["starts_at", "pk"]
+
+    def __str__(self):
+        return self.title
+
+
+class EventRSVP(models.Model):
+    class Status(models.TextChoices):
+        GOING = "going", "Going"
+        INTERESTED = "interested", "Interested"
+        NOT_GOING = "not_going", "Not going"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="rsvps")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_rsvps")
+    status = models.CharField(max_length=12, choices=Status.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_event_rsvp")]

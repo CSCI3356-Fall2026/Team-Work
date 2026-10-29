@@ -1,0 +1,27 @@
+{% extends "social/events_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% url 'events' %}">← Back to events</a>
+<div class="e-detail-layout">
+  <article class="h-card e-panel">
+    <p class="h-eyebrow">Campus event</p><h2>{{ event.title }}</h2>
+    {% if event.organizer_id == user.pk %}
+    <section class="e-owner" aria-label="Manage your event"><strong>You host this event</strong><div class="m-actions"><a class="m-button" href="{% url 'event_edit' event.pk %}">Edit event</a><a class="m-button m-button-light" href="{% url 'event_delete' event.pk %}">Delete event</a></div></section>
+    {% endif %}
+    <dl class="e-facts"><dt>When</dt><dd>{{ event.starts_at|date:"l, F j, Y · g:i A" }}<br><small>Boston time (America/New_York)</small></dd><dt>Where</dt><dd>{{ event.location }}</dd><dt>Hosted by</dt><dd>{{ event.organizer.get_full_name|default:"BC student" }}</dd></dl>
+    {% include "social/includes/event_tags.html" %}
+    <h3>About this event</h3><div class="m-description">{{ event.description|linebreaksbr }}</div>
+  </article>
+  <aside class="h-card e-panel" aria-label="RSVP and attendance">
+    <h2>Your RSVP</h2><p class="m-muted">{% if rsvp %}Your response: <strong>{{ rsvp.get_status_display }}</strong>.{% else %}You haven't responded yet.{% endif %} You can change or remove your response anytime.</p>
+    <form method="post" action="{% url 'event_rsvp' event.pk %}">
+      {% csrf_token %}<fieldset class="e-rsvp"><legend>Will you attend?</legend>
+      {% for value,label in rsvp_choices %}<label><input type="radio" name="status" value="{{ value }}" {% if rsvp.status == value %}checked{% endif %} required> {{ label }}</label>{% endfor %}
+      </fieldset><button class="m-button" type="submit">Save RSVP</button>
+    </form>
+    {% if rsvp %}<form class="e-remove" method="post" action="{% url 'event_rsvp' event.pk %}">{% csrf_token %}<button class="m-button m-button-light" name="status" value="remove" type="submit">Remove my RSVP</button></form>{% endif %}
+    <h3>Who's going ({{ event.going_count }})</h3>
+    <p class="m-muted">Going responses are visible to other signed-in students.</p>
+    <ul>{% for attendance in attendees %}<li>{{ attendance.user.get_full_name|default:"BC student" }}</li>{% empty %}<li>No RSVPs yet. Be the first!</li>{% endfor %}</ul>
+  </aside>
+</div>
+{% endblock %}

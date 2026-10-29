@@ -2,7 +2,7 @@
 
 A Django project with a screenshot-inspired landing page and Google OAuth sign-in restricted to verified Boston College Google Workspace accounts (`@bc.edu`). Credentials are entered on Google’s website; this app does not collect passwords.
 
-All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections, Communities & Clubs, Events, and Profile currently show placeholder content.
+All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections supports friend requests, Profile supports student profiles, and Events supports event management and RSVPs. Communities & Clubs currently shows placeholder content.
 
 ## Run locally
 
@@ -101,4 +101,3 @@ conversation by entering one or more registered campus account email addresses
 separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
-

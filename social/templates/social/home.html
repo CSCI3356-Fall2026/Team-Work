@@ -62,12 +62,7 @@
                   </label>
                 </div>
 
-                <button
-                  class="h-tool-control h-event-control"
-                  type="button"
-                  disabled
-                  title="Event tagging is coming soon"
-                >
+                <a class="h-tool-control" href="{% url 'event_create' %}">
                   <svg
                     width="20"
                     height="20"
@@ -81,8 +76,8 @@
                     <path d="M16 3v4M8 3v4M3 11h18"/>
                   </svg>
 
-                  <span>Event Tag</span>
-                </button>
+                  <span>Create event</span>
+                </a>
               </div>
 
               <button class="h-post-button" type="submit">
@@ -99,7 +94,11 @@
         </section>
         <div class="h-post-list">
           {% for post in posts %}
-            {% include "social/includes/post_card.html" with post=post %}
+            {% if post.starts_at %}
+              {% include "social/includes/event_card.html" with event=post %}
+            {% else %}
+              {% include "social/includes/post_card.html" with post=post %}
+            {% endif %}
           {% empty %}
             <section class="h-card h-empty-feed">
               <h2>Your campus conversation starts here</h2>
