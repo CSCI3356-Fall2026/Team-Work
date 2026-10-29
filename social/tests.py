@@ -226,6 +226,8 @@ class ProfileTests(TestCase):
         self.assertEqual(profile.avatar_url, "https://example.com/google.jpg")
 
 
+
+
 class MessagingTests(TestCase):
     def setUp(self):
         user_model = get_user_model()

@@ -19,6 +19,11 @@ def profile_photo_path(instance, filename):
     return f"profiles/{instance.user_id}/{uuid4().hex}.{extension}"
 
 
+def profile_banner_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"profiles/{instance.user_id}/banners/{uuid4().hex}.{extension}"
+
+
 class Profile(models.Model):
     MAJORS = [
         "Accounting", "Applied Psychology and Human Development", "Art History",
@@ -45,6 +50,7 @@ class Profile(models.Model):
     # Filled from Google on every sign-in; an uploaded photo takes priority.
     picture_url = models.URLField(max_length=1000, blank=True)
     photo = models.ImageField(upload_to=profile_photo_path, blank=True)
+    banner = models.ImageField(upload_to=profile_banner_path, blank=True)
     class_year = models.PositiveSmallIntegerField(null=True, blank=True)
     major = models.CharField(max_length=100, blank=True)
     second_major = models.CharField(max_length=100, blank=True)
@@ -72,10 +78,11 @@ class Profile(models.Model):
 
 @receiver(post_delete, sender=Profile)
 def delete_profile_photo(sender, instance, using, **kwargs):
-    if instance.photo.name:
-        transaction.on_commit(
-            partial(instance.photo.storage.delete, instance.photo.name), using=using
-        )
+    for image in (instance.photo, instance.banner):
+        if image.name:
+            transaction.on_commit(
+                partial(image.storage.delete, image.name), using=using
+            )
 
 
 class Post(models.Model):

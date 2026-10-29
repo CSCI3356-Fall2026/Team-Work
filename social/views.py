@@ -345,15 +345,20 @@ def profile_edit(request):
             messages.success(request, "Draft saved. Your answers will be here when you come back.")
             return redirect("profile_edit")
         old_photo = profile.photo.name
+        old_banner = profile.banner.name
         if form.is_valid():
             saved = form.save(commit=False)
             storage = saved.photo.storage
             try:
                 with transaction.atomic():
                     saved.save()
+                    if old_banner and old_banner != saved.banner.name:
+                        transaction.on_commit(lambda: storage.delete(old_banner))
                     if old_photo and old_photo != saved.photo.name:
                         transaction.on_commit(lambda: storage.delete(old_photo))
             except Exception:
+                if saved.banner.name and saved.banner.name != old_banner:
+                    storage.delete(saved.banner.name)
                 if saved.photo.name and saved.photo.name != old_photo:
                     storage.delete(saved.photo.name)
                 raise
