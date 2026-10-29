@@ -13,16 +13,68 @@ def post_image_path(instance, filename):
     return f"posts/{instance.post_id}/{uuid4().hex}.{extension}"
 
 
+def profile_photo_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"profiles/{instance.user_id}/{uuid4().hex}.{extension}"
+
+
 class Profile(models.Model):
+    MAJORS = [
+        "Accounting", "Applied Psychology and Human Development", "Art History",
+        "Biochemistry", "Biology", "Business Analytics", "Chemistry", "Classical Studies",
+        "Communication", "Computer Science", "Economics", "Elementary Education",
+        "English", "Environmental Geoscience", "Environmental Studies", "Film Studies",
+        "Finance", "Geological Sciences", "History", "Human-Centered Engineering",
+        "International Studies", "Linguistics", "Management and Leadership", "Marketing",
+        "Mathematics", "Music", "Neuroscience", "Nursing", "Operations Management",
+        "Philosophy", "Physics", "Political Science", "Psychology", "Romance Languages",
+        "Secondary Education", "Sociology", "Studio Art", "Theatre", "Theology", "Undeclared",
+    ]
+    INTERESTS = [
+        "Athletics", "Intramurals", "Fitness", "Outdoors", "Music", "Arts", "Film",
+        "Gaming", "Tech", "Research", "Entrepreneurship", "Finance", "Politics",
+        "Volunteering", "Faith and Service", "Food", "Travel", "Study Groups",
+    ]
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="profile",
     )
+    # Filled from Google on every sign-in; an uploaded photo takes priority.
     picture_url = models.URLField(max_length=1000, blank=True)
+    photo = models.ImageField(upload_to=profile_photo_path, blank=True)
+    class_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    major = models.CharField(max_length=100, blank=True)
+    second_major = models.CharField(max_length=100, blank=True)
+    interests = models.JSONField(default=list, blank=True)
+    bio = models.TextField(max_length=300, blank=True)
+    # Unsaved form input, kept so an interrupted session can resume.
+    draft = models.JSONField(default=dict, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_complete(self):
+        return self.completed_at is not None and bool(self.class_year and self.major)
+
+    @property
+    def avatar_url(self):
+        return self.photo.url if self.photo else self.picture_url
+
+    @property
+    def majors(self):
+        return [major for major in (self.major, self.second_major) if major]
 
     def __str__(self):
         return f"Profile for {self.user}"
+
+
+@receiver(post_delete, sender=Profile)
+def delete_profile_photo(sender, instance, using, **kwargs):
+    if instance.photo.name:
+        transaction.on_commit(
+            partial(instance.photo.storage.delete, instance.photo.name), using=using
+        )
 
 
 class Post(models.Model):
