@@ -1,0 +1,398 @@
+/* Messaging: inbox, new conversation, threads, and marketplace contact. */
+
+/* Messaging */
+
+.h-messaging {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 36px);
+}
+
+.h-messaging-heading,
+.h-thread-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.h-messaging h2,
+.h-thread h2 {
+  margin: 5px 0 20px;
+  color: var(--maroon);
+  font: 700 27px / 1.2 "Playfair Display", Georgia, serif;
+}
+
+.h-message-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--maroon);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.h-message-button:hover {
+  background: var(--dark);
+}
+
+.h-message-search {
+  margin: 12px 0 18px;
+}
+
+.h-message-search label,
+.h-new-message label,
+.h-reply-form label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.h-message-search > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.h-message-search input,
+.h-new-message input,
+.h-new-message textarea,
+.h-reply-form textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--h-border);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--h-text);
+}
+
+.h-message-search input {
+  min-width: 0;
+  flex: 1;
+}
+
+.h-message-search button {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 7px;
+  background: #f3ebe6;
+  color: var(--maroon);
+  font-weight: 700;
+}
+
+.h-message-search a,
+.h-back-link {
+  color: var(--maroon);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.h-conversation-list {
+  border-top: 1px solid var(--h-border);
+}
+
+.h-conversation-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 3px;
+  border-bottom: 1px solid var(--h-border);
+}
+
+.h-conversation-row:hover {
+  background: #fcfaf8;
+}
+
+.h-conversation-avatar {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f2e7e1;
+  color: var(--maroon);
+  font-weight: 700;
+}
+
+.h-conversation-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.h-conversation-copy strong {
+  font-size: 13px;
+}
+
+.h-conversation-copy > span,
+.h-conversation-meta,
+.h-thread-heading p {
+  overflow: hidden;
+  color: var(--h-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+}
+
+.h-conversation-copy > span {
+  white-space: nowrap;
+}
+
+.h-conversation-meta {
+  flex-shrink: 0;
+}
+
+.h-message-empty {
+  padding: 38px 12px;
+  text-align: center;
+}
+
+.h-message-empty h3 {
+  margin: 0 0 8px;
+  color: var(--maroon);
+  font: 700 20px "Playfair Display", Georgia, serif;
+}
+
+.h-message-empty p,
+.h-form-help {
+  margin: 0 0 18px;
+  color: var(--h-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.h-new-message {
+  max-width: 720px;
+}
+
+.h-new-message .h-back-link,
+.h-thread .h-back-link {
+  display: inline-block;
+  margin-bottom: 22px;
+}
+
+.h-new-message h2 {
+  margin-bottom: 8px;
+}
+
+.h-new-message form {
+  display: grid;
+  gap: 9px;
+}
+
+.h-new-message label:not(:first-child) {
+  margin-top: 8px;
+}
+
+.h-new-message label span {
+  color: var(--h-muted);
+  font-weight: 400;
+}
+
+.h-new-message textarea,
+.h-reply-form textarea {
+  resize: vertical;
+}
+
+.h-new-message .h-message-button {
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.h-form-errors {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  border-left: 3px solid #a1323d;
+  background: #fff3f3;
+  color: #7a1b25;
+  font-size: 12px;
+}
+
+.h-form-errors p {
+  margin: 4px 0;
+}
+
+.h-thread {
+  max-width: 900px;
+}
+
+.h-thread-heading {
+  border-bottom: 1px solid var(--h-border);
+}
+
+.h-thread h2 {
+  margin-bottom: 7px;
+  overflow-wrap: anywhere;
+}
+
+.h-thread-heading p {
+  margin: 0 0 18px;
+}
+
+.h-thread-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 0;
+}
+
+.h-thread-message {
+  max-width: min(78%, 680px);
+  align-self: flex-start;
+  padding: 13px 15px;
+  border-radius: 11px 11px 11px 3px;
+  background: #f6f0ec;
+}
+
+.h-thread-message-mine {
+  align-self: flex-end;
+  border-radius: 11px 11px 3px 11px;
+  background: #f2e4e6;
+}
+
+.h-thread-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.h-thread-message-meta strong {
+  font-size: 11px;
+}
+
+.h-thread-message-meta time {
+  color: var(--h-muted);
+  font-size: 10px;
+}
+
+.h-thread-message p {
+  margin: 7px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.h-reply-form {
+  display: grid;
+  gap: 9px;
+  padding-top: 18px;
+  border-top: 1px solid var(--h-border);
+}
+
+.h-reply-form .h-message-button {
+  justify-self: end;
+}
+
+
+@media (max-width: 760px) {
+  .h-message-search > div {
+    flex-wrap: wrap;
+  }
+
+  .h-message-search input {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .h-messaging-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .h-messaging-heading .h-message-button {
+    align-self: flex-start;
+  }
+
+  .h-conversation-row {
+    gap: 10px;
+  }
+
+  .h-conversation-meta {
+    display: none;
+  }
+
+  .h-thread-message {
+    max-width: 92%;
+  }
+}
+
+
+/* Marketplace listing context */
+
+.h-conversation-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f6efe2;
+  color: #7a5c22;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.h-thread-listing {
+  margin-top: 18px;
+}
+
+.h-thread-listing-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+  border: 1px solid var(--h-border);
+  border-radius: 10px;
+  background: #fcfaf8;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.h-thread-listing-card:hover {
+  background: #f6efe9;
+}
+
+.h-thread-listing img {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  object-fit: cover;
+  border-radius: 7px;
+  background: #eee7df;
+}
+
+.h-thread-listing span {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.h-thread-listing small {
+  color: var(--h-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.h-thread-listing strong {
+  color: var(--maroon);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.h-thread-listing span span {
+  color: var(--h-muted);
+  font-size: 12px;
+}

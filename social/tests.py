@@ -8,7 +8,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from .models import Listing
+from .models import Conversation, ConversationMember, Listing, Message
 
 
 def photo():
@@ -145,3 +145,267 @@ class MarketplaceTests(TestCase):
     def test_shared_pages_still_render(self):
         for route in ["home", "connections", "profile"]:
             self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+
+
+class MessagingTests(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.sender = user_model.objects.create_user(
+            username="sender",
+            email="sender@bc.edu",
+            password="password",
+        )
+        self.recipient = user_model.objects.create_user(
+            username="recipient",
+            email="recipient@bc.edu",
+            password="password",
+        )
+        self.other_member = user_model.objects.create_user(
+            username="other",
+            email="other@bc.edu",
+            password="password",
+        )
+        self.outsider = user_model.objects.create_user(
+            username="outsider",
+            email="outsider@bc.edu",
+            password="password",
+        )
+
+    def test_creates_group_conversation_and_initial_message(self):
+        self.client.force_login(self.sender)
+
+        response = self.client.post(
+            reverse("new_conversation"),
+            {
+                "recipients": "RECIPIENT@BC.EDU, other@bc.edu",
+                "title": "Biology study group",
+                "body": "Are you free to study?",
+            },
+        )
+
+        conversation = Conversation.objects.get(title="Biology study group")
+        self.assertRedirects(
+            response,
+            reverse("message_conversation", args=[conversation.pk]),
+        )
+        self.assertSetEqual(
+            set(conversation.memberships.values_list("user_id", flat=True)),
+            {self.sender.pk, self.recipient.pk, self.other_member.pk},
+        )
+        self.assertEqual(conversation.messages.get().body, "Are you free to study?")
+
+    def test_user_cannot_create_conversation_with_themselves(self):
+        self.client.force_login(self.sender)
+
+        response = self.client.post(
+            reverse("new_conversation"),
+            {
+                "recipients": "sender@bc.edu",
+                "title": "",
+                "body": "Hello",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You cannot add yourself as a recipient.")
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_inbox_search_matches_message_text(self):
+        conversation = Conversation.objects.create(title="Study group")
+        ConversationMember.objects.create(conversation=conversation, user=self.sender)
+        ConversationMember.objects.create(conversation=conversation, user=self.recipient)
+        Message.objects.create(
+            conversation=conversation,
+            sender=self.recipient,
+            body="Meet at the library after class",
+        )
+        self.client.force_login(self.sender)
+
+        response = self.client.get(reverse("message_inbox"), {"q": "library"})
+
+        self.assertContains(response, "Study group")
+        self.assertContains(response, "Meet at the library")
+
+    def test_non_member_cannot_open_conversation(self):
+        conversation = Conversation.objects.create(title="Private conversation")
+        ConversationMember.objects.create(conversation=conversation, user=self.sender)
+        ConversationMember.objects.create(conversation=conversation, user=self.recipient)
+        self.client.force_login(self.outsider)
+
+        response = self.client.get(
+            reverse("message_conversation", args=[conversation.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_non_member_cannot_find_conversation_in_search(self):
+        conversation = Conversation.objects.create(title="Private conversation")
+        ConversationMember.objects.create(conversation=conversation, user=self.sender)
+        ConversationMember.objects.create(conversation=conversation, user=self.recipient)
+        Message.objects.create(
+            conversation=conversation,
+            sender=self.sender,
+            body="Confidential library plans",
+        )
+        self.client.force_login(self.outsider)
+
+        response = self.client.get(reverse("message_inbox"), {"q": "Confidential"})
+
+        self.assertNotContains(response, "Private conversation")
+        self.assertNotContains(response, "Confidential library plans")
+
+    def test_member_can_reply_to_conversation(self):
+        conversation = Conversation.objects.create(title="Study group")
+        ConversationMember.objects.create(conversation=conversation, user=self.sender)
+        ConversationMember.objects.create(conversation=conversation, user=self.recipient)
+        self.client.force_login(self.sender)
+
+        response = self.client.post(
+            reverse("message_conversation", args=[conversation.pk]),
+            {"body": "See you there"},
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("message_conversation", args=[conversation.pk]),
+        )
+        self.assertEqual(
+            conversation.messages.get().body,
+            "See you there",
+        )
+
+
+class MarketplaceMessagingTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.media = tempfile.mkdtemp()
+        cls.settings_override = override_settings(MEDIA_ROOT=cls.media)
+        cls.settings_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.settings_override.disable()
+        rmtree(cls.media)
+        super().tearDownClass()
+
+    def setUp(self):
+        users = get_user_model().objects
+        self.seller = users.create_user(username="seller", email="seller@bc.edu", first_name="Sam", last_name="Seller")
+        self.buyer = users.create_user(username="buyer", email="buyer@bc.edu", first_name="Bea", last_name="Buyer")
+        self.other_buyer = users.create_user(username="other", email="other@bc.edu")
+        self.listing = Listing.objects.create(
+            seller=self.seller, photo=photo(), title="Desk lamp", price="10.25",
+            category="dorm-decor", description="Great for late night studying.",
+        )
+        self.url = reverse("listing_message", args=[self.listing.pk])
+
+    def test_buyer_sees_message_seller_on_browse_and_detail(self):
+        self.client.force_login(self.buyer)
+        browse = self.client.get(reverse("marketplace"))
+        self.assertContains(browse, "Message seller")
+        self.assertContains(browse, reverse("listing_detail", args=[self.listing.pk]) + "#contact")
+        detail = self.client.get(reverse("listing_detail", args=[self.listing.pk]))
+        self.assertContains(detail, "Message Sam Seller")
+        self.assertContains(detail, f'action="{self.url}"')
+        self.assertContains(detail, "is your “Desk lamp” still available?")
+
+    def test_seller_does_not_see_message_form_on_own_listing(self):
+        self.client.force_login(self.seller)
+        self.assertNotContains(self.client.get(reverse("marketplace")), "Message seller")
+        detail = self.client.get(reverse("listing_detail", args=[self.listing.pk]))
+        self.assertNotContains(detail, f'action="{self.url}"')
+        self.assertContains(detail, "will appear in")
+
+    def test_buyer_message_creates_private_listing_conversation(self):
+        self.client.force_login(self.buyer)
+        response = self.client.post(self.url, {"body": "  Is it still available?  "})
+        conversation = Conversation.objects.get()
+        self.assertRedirects(response, reverse("message_conversation", args=[conversation.pk]))
+        self.assertEqual(conversation.listing, self.listing)
+        self.assertSetEqual(
+            set(conversation.memberships.values_list("user_id", flat=True)),
+            {self.buyer.pk, self.seller.pk},
+        )
+        message = conversation.messages.get()
+        self.assertEqual((message.sender, message.body), (self.buyer, "Is it still available?"))
+
+    def test_repeat_messages_reuse_the_same_thread_per_buyer(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "First"})
+        self.client.post(self.url, {"body": "Second"})
+        self.assertEqual(Conversation.objects.count(), 1)
+        self.assertEqual(Message.objects.count(), 2)
+        detail = self.client.get(reverse("listing_detail", args=[self.listing.pk]))
+        self.assertContains(detail, "Open conversation")
+
+        self.client.force_login(self.other_buyer)
+        self.client.post(self.url, {"body": "Me too"})
+        self.assertEqual(Conversation.objects.count(), 2)
+
+    def test_seller_sees_and_replies_in_inbox(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Can I pick it up today?"})
+        conversation = Conversation.objects.get()
+
+        self.client.force_login(self.seller)
+        inbox = self.client.get(reverse("message_inbox"))
+        self.assertContains(inbox, "Bea Buyer")
+        self.assertContains(inbox, "Desk lamp")
+        self.assertContains(inbox, "Can I pick it up today?")
+        detail = self.client.get(reverse("listing_detail", args=[self.listing.pk]))
+        self.assertContains(detail, "1 buyer messaged you")
+
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+        thread = self.client.get(thread_url)
+        self.assertContains(thread, "MARKETPLACE LISTING")
+        self.assertContains(thread, "$10.25")
+        self.client.post(thread_url, {"body": "Sure, 5pm at Gasson?"})
+        self.assertEqual(conversation.messages.last().sender, self.seller)
+
+    def test_seller_cannot_message_themselves(self):
+        self.client.force_login(self.seller)
+        response = self.client.post(self.url, {"body": "Hello me"})
+        self.assertRedirects(response, reverse("listing_detail", args=[self.listing.pk]))
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_empty_and_overlong_messages_are_rejected(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "   "})
+        self.client.post(self.url, {"body": "x" * 4001})
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_sold_listing_cannot_be_messaged_but_thread_survives(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Interested!"})
+        self.listing.is_sold = True
+        self.listing.save()
+        self.assertEqual(self.client.post(self.url, {"body": "Still there?"}).status_code, 404)
+        conversation = Conversation.objects.get()
+        thread = self.client.get(reverse("message_conversation", args=[conversation.pk]))
+        self.assertContains(thread, "SOLD")
+        self.assertNotContains(thread, reverse("listing_detail", args=[self.listing.pk]))
+
+    def test_deleting_listing_keeps_conversation(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Interested!"})
+        self.listing.delete()
+        conversation = Conversation.objects.get()
+        self.assertIsNone(conversation.listing)
+        self.assertEqual(conversation.messages.count(), 1)
+
+    def test_get_and_anonymous_requests_are_refused(self):
+        self.client.force_login(self.buyer)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.client.logout()
+        self.assertEqual(self.client.post(self.url, {"body": "hi"}).status_code, 302)
+        self.assertFalse(Conversation.objects.exists())
+
+    def test_outsider_cannot_read_listing_conversation(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Private question"})
+        conversation = Conversation.objects.get()
+        self.client.force_login(self.other_buyer)
+        response = self.client.get(reverse("message_conversation", args=[conversation.pk]))
+        self.assertEqual(response.status_code, 404)
+

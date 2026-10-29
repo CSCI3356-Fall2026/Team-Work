@@ -1,0 +1,32 @@
+{% extends "social/app_base.html" %}
+
+{% block title %}New message{% endblock %}
+
+{% block app_content %}
+  <section class="h-card h-messaging h-new-message">
+    <a class="h-back-link" href="{% url 'message_inbox' %}">← Back to messages</a>
+    <span class="h-eyebrow">MESSAGES</span>
+    <h2>Start a conversation</h2>
+    <p class="h-form-help">Enter one or more campus account emails. Use commas to start a group conversation.</p>
+
+    {% if errors %}
+      <div class="h-form-errors" role="alert">
+        {% for error in errors %}<p>{{ error }}</p>{% endfor %}
+      </div>
+    {% endif %}
+
+    <form method="post">
+      {% csrf_token %}
+      <label for="recipients">Recipient email addresses</label>
+      <input id="recipients" name="recipients" type="text" maxlength="2000" value="{{ form_data.recipients }}" placeholder="student1@bc.edu, student2@bc.edu" required>
+
+      <label for="conversation-title">Group name <span>(optional)</span></label>
+      <input id="conversation-title" name="title" type="text" maxlength="100" value="{{ form_data.title }}" placeholder="e.g. Biology study group">
+
+      <label for="first-message">Message</label>
+      <textarea id="first-message" name="body" rows="6" maxlength="4000" required>{{ form_data.body }}</textarea>
+
+      <button class="h-message-button" type="submit">Send message</button>
+    </form>
+  </section>
+{% endblock %}

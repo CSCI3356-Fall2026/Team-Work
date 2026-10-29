@@ -2,7 +2,7 @@
 
 A Django project with a screenshot-inspired landing page and Google OAuth sign-in restricted to verified Boston College Google Workspace accounts (`@bc.edu`). Credentials are entered on Google’s website; this app does not collect passwords.
 
-All campus pages require login. Home supports feed posts, and Marketplace supports student listings. Connections, Communities & Clubs, Events, and Profile currently show placeholder content.
+All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections, Communities & Clubs, Events, and Profile currently show placeholder content.
 
 ## Run locally
 
@@ -74,7 +74,15 @@ category, description, and required photo; browse available items newest first;
 search titles and descriptions; and filter by category. Listing detail pages show
 the item and seller. Only the seller can edit, delete, or mark an item as sold.
 Sold items disappear from browsing, search, and buyer detail pages; sellers can
-still access their own sold detail page by its URL. Direct messaging is not yet implemented.
+still access their own sold detail page by its URL.
+
+Buyers can contact a seller from any listing: **Message seller** on a marketplace
+card jumps to the listing's message box, prefilled with a short "is this still
+available?" note. Sending it opens a private buyer–seller conversation linked to
+that listing; messaging the same seller about the same item again continues the
+existing thread. Sellers cannot message their own listings, sold listings no longer
+accept new conversations, and existing threads survive if the listing is sold or
+deleted.
 
 Run `python manage.py migrate` before using the marketplace. Photos use the existing
 `MEDIA_ROOT` / `MEDIA_URL` configuration, with JPEG, PNG, and WebP uploads limited
@@ -83,3 +91,14 @@ persistent media storage and serving for deployment. Replacing or deleting a
 listing removes its old photo after the database transaction commits.
 
 Run marketplace acceptance and permission tests with `python manage.py test social`.
+
+
+## Messaging
+
+Open **Messages** from the sidebar to view conversations or search message text,
+conversation titles, listing titles, and participant email addresses. Start a
+conversation by entering one or more registered campus account email addresses
+separated by commas; an optional title names group conversations. Conversations
+started from a marketplace listing show the item at the top of the thread and as a
+tag in the inbox. Only conversation members can view or send messages.
+
