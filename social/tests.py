@@ -7,14 +7,22 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from .models import Listing
+from .forms import class_year_choices
+from .models import Listing, Profile
 
 
 def photo():
     stream = BytesIO()
     Image.new("RGB", (30, 30), "maroon").save(stream, format="PNG")
     return SimpleUploadedFile("lamp.png", stream.getvalue(), content_type="image/png")
+
+
+def complete_profile(user):
+    return Profile.objects.create(
+        user=user, class_year=class_year_choices()[0][0], major="Biology", completed_at=timezone.now()
+    )
 
 
 class MarketplaceTests(TestCase):
@@ -34,6 +42,8 @@ class MarketplaceTests(TestCase):
     def setUp(self):
         self.seller = get_user_model().objects.create_user(username="seller", email="seller@bc.edu", first_name="Sam")
         self.buyer = get_user_model().objects.create_user(username="buyer", email="buyer@bc.edu")
+        complete_profile(self.seller)
+        complete_profile(self.buyer)
         self.client.force_login(self.seller)
         self.data = {"title": "Desk lamp", "price": "10.25", "category": "dorm-decor", "description": "Great for late night studying."}
 
@@ -145,3 +155,72 @@ class MarketplaceTests(TestCase):
     def test_shared_pages_still_render(self):
         for route in ["home", "connections", "profile"]:
             self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+
+
+@override_settings(MEDIA_ROOT=tempfile.gettempdir())
+class ProfileTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="eagle", email="eagle@bc.edu", first_name="Erin")
+        self.client.force_login(self.user)
+        self.year = class_year_choices()[1][0]
+        self.data = {"class_year": self.year, "major": "Computer Science", "second_major": "Economics", "interests": ["Tech", "Music"]}
+
+    def test_first_login_is_sent_to_setup_from_every_page(self):
+        for name in ["home", "marketplace", "events", "profile", "listing_create"]:
+            self.assertRedirects(self.client.get(reverse(name)), reverse("profile_edit"))
+        response = self.client.get(reverse("profile_edit"))
+        self.assertTemplateUsed(response, "social/profile_setup.html")
+
+    def test_class_year_and_major_are_required(self):
+        response = self.client.post(reverse("profile_edit"), {"bio": "Hi"})
+        self.assertEqual(set(response.context["form"].errors), {"class_year", "major"})
+        self.assertFalse(Profile.objects.get(user=self.user).is_complete)
+        self.assertRedirects(self.client.get(reverse("home")), reverse("profile_edit"))
+
+    def test_completing_setup_unlocks_feed_and_later_visits_skip_setup(self):
+        response = self.client.post(reverse("profile_edit"), self.data)
+        self.assertRedirects(response, reverse("home"))
+        profile = Profile.objects.get(user=self.user)
+        self.assertTrue(profile.is_complete)
+        self.assertEqual(profile.majors, ["Computer Science", "Economics"])
+        self.assertEqual(profile.interests, ["Tech", "Music"])
+        self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, f"Class of {self.year}")
+        self.assertContains(response, "Computer Science &amp; Economics")
+        self.assertTemplateUsed(self.client.get(reverse("profile_edit")), "social/profile_edit.html")
+
+    def test_edit_after_setup_returns_to_profile(self):
+        self.client.post(reverse("profile_edit"), self.data)
+        response = self.client.post(reverse("profile_edit"), self.data | {"second_major": "", "bio": "Go Eagles"})
+        self.assertRedirects(response, reverse("profile"))
+        profile = Profile.objects.get(user=self.user)
+        self.assertEqual((profile.second_major, profile.bio), ("", "Go Eagles"))
+
+    def test_invalid_choices_are_rejected(self):
+        response = self.client.post(reverse("profile_edit"), self.data | {"second_major": "Computer Science"})
+        self.assertIn("second_major", response.context["form"].errors)
+        response = self.client.post(reverse("profile_edit"), self.data | {"interests": Profile.INTERESTS[:7]})
+        self.assertIn("interests", response.context["form"].errors)
+        response = self.client.post(reverse("profile_edit"), self.data | {"class_year": 1999})
+        self.assertIn("class_year", response.context["form"].errors)
+
+    def test_draft_survives_sign_out_and_is_cleared_on_finish(self):
+        self.client.post(reverse("profile_edit"), {"major": "Nursing", "interests": ["Food"], "save_draft": ""})
+        self.client.post(reverse("logout"))
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("profile_edit"))
+        self.assertContains(response, "restored the draft")
+        self.assertEqual(response.context["form"]["major"].value(), "Nursing")
+        self.assertFalse(Profile.objects.get(user=self.user).is_complete)
+        self.client.post(reverse("profile_edit"), self.data)
+        self.assertEqual(Profile.objects.get(user=self.user).draft, {})
+
+    def test_uploaded_photo_replaces_google_picture(self):
+        Profile.objects.create(user=self.user, picture_url="https://example.com/google.jpg")
+        self.client.post(reverse("profile_edit"), self.data | {"photo": photo()})
+        profile = Profile.objects.get(user=self.user)
+        self.assertTrue(profile.avatar_url.startswith("/media/profiles/"))
+        self.client.post(reverse("profile_edit"), self.data | {"remove_photo": "on"})
+        profile.refresh_from_db()
+        self.assertEqual(profile.avatar_url, "https://example.com/google.jpg")
