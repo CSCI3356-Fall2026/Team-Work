@@ -15,10 +15,10 @@
             {% csrf_token %}
 
             <div class="h-composer-heading">
-              {% if user.profile.picture_url %}
+              {% if avatar_url %}
                 <img
                   class="h-avatar"
-                  src="{{ user.profile.picture_url }}"
+                  src="{{ avatar_url }}"
                   alt=""
                   referrerpolicy="no-referrer"
                 >

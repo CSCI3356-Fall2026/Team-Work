@@ -1,9 +1,9 @@
 <article class="h-card h-post" id="post-{{ post.pk }}">
   <header class="h-post-header">
-    {% if post.author.profile.picture_url %}
+    {% if post.author.profile.avatar_url %}
       <img
         class="h-avatar h-post-avatar"
-        src="{{ post.author.profile.picture_url }}"
+        src="{{ post.author.profile.avatar_url }}"
         alt=""
         loading="lazy"
         referrerpolicy="no-referrer"
@@ -18,7 +18,7 @@
       <h2>{{ post.author_name }}</h2>
 
       <p>
-        BC Student
+        {% if post.author.profile.class_year %}Class of {{ post.author.profile.class_year }}{% else %}BC Student{% endif %}
         <span aria-hidden="true"> · </span>
         {{ post.created_at|timesince }} ago
       </p>

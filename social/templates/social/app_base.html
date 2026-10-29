@@ -42,7 +42,11 @@
 
     <div class="h-account">
       <a class="h-account-link" href="{% url 'profile' %}">
-        <span class="h-avatar">{{ user_initials }}</span>
+        {% if avatar_url %}
+          <img class="h-avatar" src="{{ avatar_url }}" alt="" referrerpolicy="no-referrer">
+        {% else %}
+          <span class="h-avatar">{{ user_initials }}</span>
+        {% endif %}
 
         <span class="h-account-details">
           <strong>{{ display_name }}</strong>

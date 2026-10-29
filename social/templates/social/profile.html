@@ -1,0 +1,83 @@
+{% extends "social/app_base.html" %}
+{% load static %}
+
+{% block title %}{{ display_name }}{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/css/marketplace.css' %}">
+  <link rel="stylesheet" href="{% static 'social/css/profile.css' %}">
+{% endblock %}
+
+{% block app_content %}
+<div class="h-feed-layout">
+  <div class="h-feed-column">
+    <section class="h-card p-header" aria-labelledby="profile-name">
+      <div class="p-cover" aria-hidden="true"></div>
+      <div class="p-header-body">
+        {% if profile.avatar_url %}
+          <img class="h-avatar p-avatar" src="{{ profile.avatar_url }}" alt="{{ display_name }}" referrerpolicy="no-referrer">
+        {% else %}
+          <span class="h-avatar p-avatar" aria-hidden="true">{{ user_initials }}</span>
+        {% endif %}
+        <div class="p-identity">
+          <h2 id="profile-name">{{ display_name }}</h2>
+          <p class="p-academics">
+            Class of {{ profile.class_year }}
+            <span aria-hidden="true"> · </span>
+            {{ profile.major }}{% if profile.second_major %} &amp; {{ profile.second_major }}{% endif %}
+          </p>
+          <p class="m-muted">{{ user.email }}</p>
+        </div>
+        <a class="m-button m-button-light p-edit" href="{% url 'profile_edit' %}">Edit profile</a>
+      </div>
+
+      {% if profile.bio %}
+        <p class="p-bio">{{ profile.bio }}</p>
+      {% endif %}
+
+      <dl class="p-stats">
+        <div><dt>Posts</dt><dd>{{ post_count }}</dd></div>
+        <div><dt>Active listings</dt><dd>{{ listings|length }}</dd></div>
+        <div><dt>Connections</dt><dd>0</dd></div>
+      </dl>
+    </section>
+
+    <h3 class="p-heading">Recent posts</h3>
+    <div class="h-post-list">
+      {% for post in posts %}
+        {% include "social/includes/post_card.html" with post=post %}
+      {% empty %}
+        <section class="h-card p-empty">
+          <p>You haven't posted yet. <a href="{% url 'home' %}">Share something on the feed</a>.</p>
+        </section>
+      {% endfor %}
+    </div>
+  </div>
+
+  <aside class="h-right-column" aria-label="Profile details">
+    <section class="h-card h-widget">
+      <h2>Interests</h2>
+      {% if profile.interests %}
+        <ul class="p-tags">
+          {% for interest in profile.interests %}<li>{{ interest }}</li>{% endfor %}
+        </ul>
+      {% else %}
+        <p class="m-muted">No interests yet. <a href="{% url 'profile_edit' %}">Add a few</a> so classmates can find you.</p>
+      {% endif %}
+    </section>
+
+    <section class="h-card h-widget">
+      <h2>On the Exchange</h2>
+      {% for listing in listings %}
+        <a class="p-listing" href="{% url 'listing_detail' listing.pk %}">
+          <img src="{{ listing.photo.url }}" alt="">
+          <span><strong>{{ listing.title }}</strong><small>${{ listing.price }}</small></span>
+        </a>
+      {% empty %}
+        <p class="m-muted">Nothing for sale. <a href="{% url 'listing_create' %}">Post a listing</a>.</p>
+      {% endfor %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

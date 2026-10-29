@@ -6,8 +6,8 @@ from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from .forms import CommentForm, ListingForm, PostForm
-from .models import Comment, Listing, Post, PostImage
+from .forms import CommentForm, ListingForm, PostForm, ProfileForm
+from .models import Comment, Listing, Post, PostImage, Profile
 from .oauth import google_login, google_callback, sign_out
 
 def landing(request):
@@ -44,7 +44,7 @@ def app_context(request, page):
         "profile": (
             "Profile",
             "Your corner of campus",
-            "Your activity and connections will appear here.",
+            "How other Eagles see you on the Heights.",
         ),
     }
 
@@ -87,6 +87,7 @@ def app_context(request, page):
         "display_name": display_name,
         "first_name": first_name,
         "user_initials": initials,
+        "avatar_url": getattr(getattr(request.user, "profile", None), "avatar_url", ""),
     }
     return context
 
@@ -95,19 +96,7 @@ def app_context(request, page):
 def page(request, page, post_form=None):
     context = app_context(request, page)
     if page == "home":
-        posts = (
-            Post.objects
-            .select_related("author", "author__profile")
-            .prefetch_related(
-                "images",
-                Prefetch(
-                    "comments",
-                    queryset=Comment.objects.select_related("author"),
-                ),
-            )
-        )
-
-        feed_page = Paginator(posts, 20).get_page(
+        feed_page = Paginator(feed_posts(), 20).get_page(
             request.GET.get("feed_page")
         )
 
@@ -274,3 +263,71 @@ def listing_delete(request, listing_id):
         listing.delete()
     messages.success(request, "Your listing was deleted.")
     return redirect("marketplace")
+
+
+def feed_posts():
+    return (
+        Post.objects
+        .select_related("author", "author__profile")
+        .prefetch_related(
+            "images",
+            Prefetch("comments", queryset=Comment.objects.select_related("author")),
+        )
+    )
+
+
+@login_required
+def profile(request):
+    context = app_context(request, "profile")
+    context.update({
+        "profile": request.user.profile,
+        "posts": feed_posts().filter(author=request.user)[:5],
+        "post_count": request.user.posts.count(),
+        "listings": request.user.listings.filter(is_sold=False)[:4],
+    })
+    return render(request, "social/profile.html", context)
+
+
+@login_required
+def profile_edit(request):
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    onboarding = not profile.is_complete
+    if request.method == "POST":
+        form = ProfileForm(request.POST, request.FILES, instance=profile)
+        if "save_draft" in request.POST:
+            profile.draft = form.draft_data()
+            profile.save(update_fields=["draft"])
+            messages.success(request, "Draft saved. Your answers will be here when you come back.")
+            return redirect("profile_edit")
+        old_photo = profile.photo.name
+        if form.is_valid():
+            saved = form.save(commit=False)
+            storage = saved.photo.storage
+            try:
+                with transaction.atomic():
+                    saved.save()
+                    if old_photo and old_photo != saved.photo.name:
+                        transaction.on_commit(lambda: storage.delete(old_photo))
+            except Exception:
+                if saved.photo.name and saved.photo.name != old_photo:
+                    storage.delete(saved.photo.name)
+                raise
+            if onboarding:
+                messages.success(request, f"Welcome to the Heights, {request.user.first_name or 'Eagle'}!")
+                return redirect("home")
+            messages.success(request, "Your profile was updated.")
+            return redirect("profile")
+    else:
+        # A saved draft takes priority over the stored profile values.
+        form = ProfileForm(instance=profile, initial=profile.draft or None)
+
+    context = app_context(request, "profile")
+    context.update({
+        "title": "Complete your profile" if onboarding else "Edit profile",
+        "form": form,
+        "profile": profile,
+        "onboarding": onboarding,
+        "has_draft": bool(profile.draft),
+    })
+    template = "social/profile_setup.html" if onboarding else "social/profile_edit.html"
+    return render(request, template, context)

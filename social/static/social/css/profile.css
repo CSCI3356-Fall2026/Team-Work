@@ -1,0 +1,74 @@
+/* Profile page, first-time setup, and profile form */
+
+.p-onboarding { display: block; }
+.p-onboarding-bar { display: flex; align-items: center; justify-content: space-between; padding: 20px 28px; border-bottom: 1px solid var(--h-border); background: #fff; }
+.p-onboarding-bar .h-brand, .p-onboarding-bar .h-logout-form { margin: 0; }
+.p-onboarding-main { max-width: 760px; margin: 0 auto; padding: 32px 16px 48px; }
+.p-onboarding-card { padding: 32px; }
+.p-onboarding-card h1 { margin: 10px 0 6px; font: 700 32px/1.25 "Playfair Display", Georgia, serif; }
+
+.p-google { display: flex; align-items: center; gap: 14px; margin: 22px 0 6px; padding: 14px 16px; border-radius: 12px; background: #faf8f5; border: 1px solid var(--h-border); min-width: 0; }
+.p-google div { display: grid; gap: 3px; min-width: 0; }
+.p-google small { color: var(--h-muted); font-size: 12px; overflow-wrap: anywhere; }
+.p-google-avatar { width: 48px; height: 48px; font-size: 15px; }
+
+.p-form { margin-top: 8px; }
+.p-section { margin: 26px 0 0; padding: 0; border: 0; min-width: 0; }
+.p-section legend { padding: 0; font: 700 19px/1.3 "Playfair Display", Georgia, serif; }
+.p-section .m-field { margin: 18px 0; }
+.p-required, .p-optional { margin-left: 8px; padding: 2px 8px; border-radius: 999px; font: 600 10px/1.6 "DM Sans", Arial, sans-serif; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+.p-required { background: #f3e8ea; color: var(--maroon); }
+.p-optional { background: #f1ece4; color: #76675f; }
+.p-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+.p-label { font-weight: 600; }
+.p-draft-note { margin: 18px 0 0; padding: 12px 14px; border-radius: 8px; background: #fbf5e6; color: #6b5422; font-size: 13px; }
+
+.p-chips > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.p-chips label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid var(--h-border); border-radius: 999px; background: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
+.p-chips label:hover { background: #f3e8ea; }
+.p-chips label:has(input:checked) { background: var(--maroon); border-color: transparent; color: #fff; }
+.p-chips input { width: auto; margin: 0; accent-color: var(--gold); }
+
+.p-photo-row { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.p-photo-input { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.p-avatar-preview { width: 64px; height: 64px; font-size: 18px; }
+.p-check { display: inline-flex; align-items: center; gap: 8px; font-weight: 400 !important; font-size: 13px; }
+.p-check input { width: auto !important; }
+.p-actions { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--h-border); }
+.p-cancel { color: var(--maroon); font-size: 13px; }
+
+/* Profile page */
+.p-header { overflow: hidden; margin-bottom: 26px; }
+.p-cover { height: 110px; background: linear-gradient(120deg, var(--maroon), #571520 60%, #b59454); }
+.p-header-body { display: flex; align-items: flex-end; gap: 18px; padding: 0 24px; margin-top: -42px; min-width: 0; }
+.p-avatar { width: 96px; height: 96px; border-width: 4px; font-size: 28px; }
+.p-identity { flex: 1; min-width: 0; padding-bottom: 4px; }
+.p-identity h2 { margin: 0 0 4px; font: 700 26px/1.25 "Playfair Display", Georgia, serif; overflow-wrap: anywhere; }
+.p-identity .m-muted { margin: 2px 0 0; overflow-wrap: anywhere; }
+.p-academics { margin: 0; color: #967232; font-weight: 600; }
+.p-edit { margin-bottom: 6px; }
+.p-bio { margin: 18px 24px 0; line-height: 1.7; overflow-wrap: anywhere; }
+.p-stats { display: flex; gap: 32px; margin: 20px 0 0; padding: 16px 24px 20px; border-top: 1px solid var(--h-border); }
+.p-stats div { display: grid; gap: 2px; }
+.p-stats dt { color: var(--h-muted); font-size: 11px; }
+.p-stats dd { margin: 0; font: 700 20px/1.2 "Playfair Display", Georgia, serif; }
+.p-heading { margin: 0 0 14px; font: 700 18px/1.3 "Playfair Display", Georgia, serif; }
+.p-empty { padding: 24px; color: var(--h-muted); }
+.p-empty a, .h-widget .m-muted a { color: var(--maroon); }
+.p-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.p-tags li { padding: 6px 12px; border-radius: 999px; background: #f3e8ea; color: var(--maroon); font-size: 12px; font-weight: 600; }
+.p-listing { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--h-border); text-decoration: none; color: inherit; min-width: 0; }
+.p-listing:first-of-type { border-top: 0; }
+.p-listing img { width: 48px; height: 48px; flex-shrink: 0; border-radius: 8px; object-fit: cover; }
+.p-listing span { display: grid; min-width: 0; }
+.p-listing strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-listing small { color: var(--maroon); font-weight: 600; }
+
+@media (max-width: 700px) {
+  .p-grid { grid-template-columns: minmax(0, 1fr); }
+  .p-onboarding-card { padding: 20px; }
+  .p-onboarding-bar { padding: 16px; }
+  .p-header-body { flex-wrap: wrap; padding: 0 16px; }
+  .p-bio { margin: 16px 16px 0; }
+  .p-stats { padding: 14px 16px 18px; gap: 24px; }
+}

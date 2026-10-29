@@ -1,0 +1,54 @@
+{% extends "social/base.html" %}
+{% load static %}
+
+{% block title %}Complete your profile{% endblock %}
+
+{% block extra_css %}
+  <link rel="stylesheet" href="{% static 'social/css/feed.css' %}?v=1">
+  <link rel="stylesheet" href="{% static 'social/css/marketplace.css' %}">
+  <link rel="stylesheet" href="{% static 'social/css/profile.css' %}">
+{% endblock %}
+
+{% block content %}
+<div class="heights-app p-onboarding">
+  <header class="p-onboarding-bar">
+    <span class="brand h-brand">
+      <span class="brand-mark">E</span>
+      <span class="brand-words">
+        <strong>EAGLEBOOK</strong>
+        <small>BOSTON COLLEGE</small>
+      </span>
+    </span>
+    <form class="h-logout-form" action="{% url 'logout' %}" method="post">
+      {% csrf_token %}
+      <button type="submit">Sign out</button>
+    </form>
+  </header>
+
+  <main class="p-onboarding-main" id="main-content">
+    {% for message in messages %}
+      <div class="h-message" role="status">{{ message }}</div>
+    {% endfor %}
+
+    <section class="h-card p-onboarding-card" aria-labelledby="setup-title">
+      <p class="h-eyebrow">Welcome, {{ first_name }}</p>
+      <h1 id="setup-title">Set up your profile</h1>
+      <p class="m-muted">Tell other Eagles a little about you. This takes a minute, and you'll go straight to your feed afterward.</p>
+
+      <div class="p-google">
+        {% if avatar_url %}
+          <img class="h-avatar p-google-avatar" src="{{ avatar_url }}" alt="" referrerpolicy="no-referrer">
+        {% else %}
+          <span class="h-avatar p-google-avatar" aria-hidden="true">{{ user_initials }}</span>
+        {% endif %}
+        <div>
+          <strong>{{ display_name }}</strong>
+          <small>{{ user.email }} · Verified with your BC Google account</small>
+        </div>
+      </div>
+
+      {% include "social/includes/profile_form.html" %}
+    </section>
+  </main>
+</div>
+{% endblock %}
