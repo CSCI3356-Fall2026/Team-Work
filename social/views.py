@@ -6,11 +6,14 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import CommentForm, ListingForm, PostForm, ProfileForm
 from .models import (
     Comment,
+    Connection,
     Conversation,
     ConversationMember,
     Listing,
@@ -68,7 +71,14 @@ def app_context(request, page):
 
     navigation = [
     {"route": "home", "label": "Home Feed", "icon": "social/img/icons/home.png"},
-    {"route": "connections", "label": "Connections", "icon": "social/img/icons/connections.png"},
+    {
+        "route": "connections",
+        "label": "Connections",
+        "icon": "social/img/icons/connections.png",
+        "badge": Connection.objects.filter(
+            to_user=request.user, status=Connection.Status.PENDING
+        ).count(),
+    },
     {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg"},
     {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png"},
     {
@@ -303,13 +313,24 @@ def feed_posts():
 @login_required
 def profile(request):
     context = app_context(request, "profile")
-    context.update({
-        "profile": request.user.profile,
-        "posts": feed_posts().filter(author=request.user)[:5],
-        "post_count": request.user.posts.count(),
-        "listings": request.user.listings.filter(is_sold=False)[:4],
-    })
+    context.update(profile_context(request.user, is_self=True, can_see_private=True))
     return render(request, "social/profile.html", context)
+
+
+def profile_context(person, is_self, can_see_private):
+    name = student_name(person)
+    return {
+        "person": person,
+        "profile_name": name,
+        "profile_initials": "".join(word[0] for word in name.split()[:2]).upper(),
+        "profile": person.profile,
+        "is_self": is_self,
+        "can_see_private": can_see_private,
+        "posts": feed_posts().filter(author=person)[:5] if can_see_private else [],
+        "post_count": person.posts.count(),
+        "listings": person.listings.filter(is_sold=False)[:4] if can_see_private else [],
+        "connection_count": len(Connection.connected_user_ids(person)),
+    }
 
 
 @login_required
@@ -355,6 +376,166 @@ def profile_edit(request):
     })
     template = "social/profile_setup.html" if onboarding else "social/profile_edit.html"
     return render(request, template, context)
+
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+
+def student_name(user):
+    return user.get_full_name().strip() or user.email.split("@")[0] or "Eagle"
+
+
+def students(viewer):
+    """Other students who have finished setting up their profile."""
+    return (
+        get_user_model().objects
+        .filter(is_active=True, profile__completed_at__isnull=False)
+        .exclude(pk=viewer.pk)
+        .select_related("profile")
+    )
+
+
+def attach_connection_states(viewer, people):
+    """Set each person's relationship to the viewer: none, sent, received, or connected."""
+    people = list(people)
+    ids = [person.pk for person in people]
+    requests = Connection.objects.filter(
+        Q(from_user=viewer, to_user__in=ids) | Q(to_user=viewer, from_user__in=ids)
+    )
+    by_person = {request.other_user(viewer).pk: request for request in requests}
+    for person in people:
+        connection = by_person.get(person.pk)
+        person.connection = connection
+        person.display_name = student_name(person)
+        person.initials = "".join(word[0] for word in person.display_name.split()[:2]).upper()
+        if connection is None:
+            person.connection_state = "none"
+        elif connection.status == Connection.Status.ACCEPTED:
+            person.connection_state = "connected"
+        else:
+            person.connection_state = "sent" if connection.from_user_id == viewer.pk else "received"
+    return people
+
+
+def back_to(request, fallback="connections"):
+    target = request.POST.get("next", "")
+    if url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(target)
+    return redirect(fallback)
+
+
+def accept_connection(connection):
+    connection.status = Connection.Status.ACCEPTED
+    connection.accepted_at = timezone.now()
+    connection.save(update_fields=["status", "accepted_at"])
+
+
+@login_required
+def connections(request):
+    user = request.user
+    query = request.GET.get("q", "").strip()[:100]
+    connected_ids = Connection.connected_user_ids(user)
+    received = Connection.objects.filter(to_user=user, status=Connection.Status.PENDING)
+    sent = Connection.objects.filter(from_user=user, status=Connection.Status.PENDING)
+
+    if query:
+        found = students(user)
+        for word in query.split():
+            found = found.filter(
+                Q(first_name__icontains=word) | Q(last_name__icontains=word)
+                | Q(email__icontains=word) | Q(profile__major__icontains=word)
+                | Q(profile__second_major__icontains=word)
+            )
+    else:
+        # Suggest students who share a major or class year and have no request with you yet.
+        profile = user.profile
+        related_ids = connected_ids | set(received.values_list("from_user_id", flat=True)) | set(sent.values_list("to_user_id", flat=True))
+        found = students(user).exclude(pk__in=related_ids).filter(
+            Q(profile__major__in=profile.majors) | Q(profile__second_major__in=profile.majors)
+            | Q(profile__class_year=profile.class_year)
+        )
+
+    context = app_context(request, "connections")
+    context.update({
+        "query": query,
+        "results": attach_connection_states(user, found.order_by("first_name", "last_name", "pk")[:12]),
+        "received": attach_connection_states(user, students(user).filter(pk__in=received.values("from_user_id"))),
+        "sent": attach_connection_states(user, students(user).filter(pk__in=sent.values("to_user_id"))),
+        "friends": attach_connection_states(user, students(user).filter(pk__in=connected_ids).order_by("first_name", "last_name")),
+    })
+    return render(request, "social/connections.html", context)
+
+
+@login_required
+def person_profile(request, user_id):
+    if user_id == request.user.pk:
+        return redirect("profile")
+    person = attach_connection_states(request.user, [get_object_or_404(students(request.user), pk=user_id)])[0]
+    context = app_context(request, "connections")
+    # Email, bio, interests, posts, and listings stay private until the request is accepted.
+    context.update(profile_context(person, is_self=False, can_see_private=person.connection_state == "connected"))
+    context["title"] = person.display_name
+    return render(request, "social/profile.html", context)
+
+
+@login_required
+@require_POST
+def connection_request(request, user_id):
+    other = get_object_or_404(students(request.user), pk=user_id)
+    name = student_name(other)
+    existing = Connection.between(request.user, other)
+    if existing is None:
+        with transaction.atomic():
+            Connection.objects.get_or_create(from_user=request.user, to_user=other)
+        messages.success(request, f"Connection request sent to {name}.")
+    elif existing.status == Connection.Status.PENDING and existing.to_user_id == request.user.pk:
+        # They already asked you, so sending one back accepts theirs.
+        accept_connection(existing)
+        messages.success(request, f"You're now connected with {name}.")
+    else:
+        messages.info(request, f"You already have a request or connection with {name}.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_accept(request, connection_id):
+    connection = get_object_or_404(
+        Connection.objects.select_related("from_user"),
+        pk=connection_id, to_user=request.user, status=Connection.Status.PENDING,
+    )
+    accept_connection(connection)
+    messages.success(request, f"You're now connected with {student_name(connection.from_user)}.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_decline(request, connection_id):
+    connection = get_object_or_404(
+        Connection, pk=connection_id, to_user=request.user, status=Connection.Status.PENDING,
+    )
+    connection.delete()
+    messages.success(request, "Request declined.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_remove(request, user_id):
+    """Cancel a request you sent, or remove an accepted connection."""
+    other = get_object_or_404(get_user_model(), pk=user_id)
+    connection = Connection.between(request.user, other)
+    if connection is None or (
+        connection.status == Connection.Status.PENDING and connection.to_user_id == request.user.pk
+    ):
+        messages.info(request, "There was nothing to remove.")
+    else:
+        was_connected = connection.status == Connection.Status.ACCEPTED
+        connection.delete()
+        messages.success(request, f"Removed {student_name(other)} from your connections." if was_connected else "Request cancelled.")
+    return back_to(request)
 
 
 # ---------------------------------------------------------------------------

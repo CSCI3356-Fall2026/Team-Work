@@ -4,6 +4,7 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
+from django.db.models import F, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
@@ -268,3 +269,52 @@ class Message(models.Model):
 
     def __str__(self):
         return f"Message from {self.sender} in {self.conversation}"
+
+
+class Connection(models.Model):
+    """A friend request; it becomes a connection once the recipient accepts it."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+
+    from_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_connections",
+    )
+    to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="received_connections",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["from_user", "to_user"], name="unique_connection_request"),
+            models.CheckConstraint(condition=~Q(from_user=F("to_user")), name="no_self_connection"),
+        ]
+
+    @classmethod
+    def between(cls, user, other):
+        """The request between two students in either direction, if any."""
+        return cls.objects.filter(
+            Q(from_user=user, to_user=other) | Q(from_user=other, to_user=user)
+        ).first()
+
+    @classmethod
+    def connected_user_ids(cls, user):
+        pairs = cls.objects.filter(
+            Q(from_user=user) | Q(to_user=user), status=cls.Status.ACCEPTED
+        ).values_list("from_user_id", "to_user_id")
+        return {from_id if to_id == user.pk else to_id for from_id, to_id in pairs}
+
+    def other_user(self, user):
+        return self.to_user if self.from_user_id == user.pk else self.from_user
+
+    def __str__(self):
+        return f"{self.from_user} → {self.to_user} ({self.status})"

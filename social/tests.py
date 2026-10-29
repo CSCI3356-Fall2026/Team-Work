@@ -10,7 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .forms import class_year_choices
-from .models import Conversation, ConversationMember, Listing, Message, Profile
+from .models import Connection, Conversation, ConversationMember, Listing, Message, Profile
 
 
 def photo():
@@ -492,3 +492,98 @@ class MarketplaceMessagingTests(TestCase):
         response = self.client.get(reverse("message_conversation", args=[conversation.pk]))
         self.assertEqual(response.status_code, 404)
 
+
+
+class ConnectionTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.alex = users.create_user(username="alex", email="alex@bc.edu", first_name="Alex", last_name="Kim")
+        self.bea = users.create_user(username="bea", email="bea@bc.edu", first_name="Bea", last_name="Lopez")
+        self.cal = users.create_user(username="cal", email="cal@bc.edu", first_name="Cal")
+        for user in (self.alex, self.bea, self.cal):
+            complete_profile(user)
+        Profile.objects.filter(user=self.bea).update(bio="Secret bio", interests=["Music"])
+        self.client.force_login(self.alex)
+
+    def request(self, user):
+        return self.client.post(reverse("connection_request", args=[user.pk]))
+
+    def test_send_and_accept(self):
+        self.assertRedirects(self.request(self.bea), reverse("connections"))
+        connection = Connection.objects.get()
+        self.assertEqual((connection.from_user, connection.to_user, connection.status), (self.alex, self.bea, "pending"))
+        self.client.force_login(self.bea)
+        self.assertContains(self.client.get(reverse("connections")), 'class="h-nav-badge"')
+        self.client.post(reverse("connection_accept", args=[connection.pk]))
+        connection.refresh_from_db()
+        self.assertEqual(connection.status, "accepted")
+        self.assertEqual(Connection.connected_user_ids(self.alex), {self.bea.pk})
+
+    def test_decline_and_cancel_allow_a_new_request(self):
+        self.request(self.bea)
+        self.client.force_login(self.bea)
+        self.client.post(reverse("connection_decline", args=[Connection.objects.get().pk]))
+        self.assertFalse(Connection.objects.exists())
+        self.client.force_login(self.alex)
+        self.request(self.bea)
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertFalse(Connection.objects.exists())
+        self.request(self.bea)
+        self.assertEqual(Connection.objects.count(), 1)
+
+    def test_remove_connection(self):
+        Connection.objects.create(from_user=self.bea, to_user=self.alex, status="accepted")
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertFalse(Connection.objects.exists())
+
+    def test_requesting_back_accepts_and_duplicates_are_ignored(self):
+        Connection.objects.create(from_user=self.bea, to_user=self.alex)
+        self.request(self.bea)
+        self.request(self.bea)
+        self.assertEqual(list(Connection.objects.values_list("status", flat=True)), ["accepted"])
+
+    def test_only_recipient_can_respond_and_recipient_cannot_cancel(self):
+        connection = Connection.objects.create(from_user=self.bea, to_user=self.cal)
+        self.assertEqual(self.client.post(reverse("connection_accept", args=[connection.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("connection_decline", args=[connection.pk])).status_code, 404)
+        self.client.force_login(self.cal)
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertEqual(Connection.objects.get().status, "pending")
+
+    def test_cannot_connect_with_self_or_unfinished_profiles_and_get_is_rejected(self):
+        self.assertEqual(self.request(self.alex).status_code, 404)
+        newcomer = get_user_model().objects.create_user(username="new", email="new@bc.edu")
+        self.assertEqual(self.request(newcomer).status_code, 404)
+        self.assertEqual(self.client.get(reverse("connection_request", args=[self.bea.pk])).status_code, 405)
+        self.assertFalse(Connection.objects.exists())
+
+    def test_private_details_hidden_until_connected(self):
+        url = reverse("person_profile", args=[self.bea.pk])
+        response = self.client.get(url)
+        self.assertContains(response, "Bea Lopez")
+        self.assertContains(response, "Connect to see more")
+        for private in ("bea@bc.edu", "Secret bio", "Music"):
+            self.assertNotContains(response, private)
+        Connection.objects.create(from_user=self.alex, to_user=self.bea)
+        self.assertNotContains(self.client.get(url), "Secret bio")
+        Connection.objects.update(status="accepted")
+        response = self.client.get(url)
+        for private in ("bea@bc.edu", "Secret bio", "Music"):
+            self.assertContains(response, private)
+        self.assertRedirects(self.client.get(reverse("person_profile", args=[self.alex.pk])), reverse("profile"))
+
+    def test_search_and_suggestions(self):
+        response = self.client.get(reverse("connections"), {"q": "bea lop"})
+        self.assertEqual([person.pk for person in response.context["results"]], [self.bea.pk])
+        suggested = {person.pk for person in self.client.get(reverse("connections")).context["results"]}
+        self.assertEqual(suggested, {self.bea.pk, self.cal.pk})
+        Connection.objects.create(from_user=self.alex, to_user=self.bea, status="accepted")
+        response = self.client.get(reverse("connections"))
+        self.assertEqual({person.pk for person in response.context["results"]}, {self.cal.pk})
+        self.assertEqual([person.pk for person in response.context["friends"]], [self.bea.pk])
+
+    def test_next_must_stay_on_site(self):
+        response = self.client.post(reverse("connection_request", args=[self.bea.pk]), {"next": "https://evil.example/"})
+        self.assertRedirects(response, reverse("connections"))
+        response = self.client.post(reverse("connection_remove", args=[self.bea.pk]), {"next": reverse("person_profile", args=[self.bea.pk])})
+        self.assertRedirects(response, reverse("person_profile", args=[self.bea.pk]))

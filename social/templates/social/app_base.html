@@ -40,6 +40,7 @@
           >
 
           <span>{{ item.label }}</span>
+          {% if item.badge %}<span class="h-nav-badge" aria-label="{{ item.badge }} pending">{{ item.badge }}</span>{% endif %}
         </a>
       {% endfor %}
     </nav>

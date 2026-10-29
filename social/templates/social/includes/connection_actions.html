@@ -1,0 +1,35 @@
+{% if person.connection_state == "connected" %}
+  <span class="c-status">✓ Connected</span>
+  <details class="c-remove">
+    <summary>Remove</summary>
+    <form method="post" action="{% url 'connection_remove' person.pk %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.get_full_path }}">
+      <button class="m-button" type="submit">Remove {{ person.display_name }}</button>
+    </form>
+  </details>
+{% elif person.connection_state == "sent" %}
+  <span class="c-status c-status-muted">Request sent</span>
+  <form method="post" action="{% url 'connection_remove' person.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="m-button m-button-light" type="submit">Cancel</button>
+  </form>
+{% elif person.connection_state == "received" %}
+  <form method="post" action="{% url 'connection_accept' person.connection.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="m-button" type="submit">Accept</button>
+  </form>
+  <form method="post" action="{% url 'connection_decline' person.connection.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="m-button m-button-light" type="submit">Decline</button>
+  </form>
+{% else %}
+  <form method="post" action="{% url 'connection_request' person.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <button class="m-button" type="submit">Connect</button>
+  </form>
+{% endif %}

@@ -15,7 +15,7 @@
     {% endif %}
 
     <div class="h-post-author">
-      <h2>{{ post.author_name }}</h2>
+      <h2><a href="{% if post.author_id == user.pk %}{% url 'profile' %}{% else %}{% url 'person_profile' post.author_id %}{% endif %}">{{ post.author_name }}</a></h2>
 
       <p>
         {% if post.author.profile.class_year %}Class of {{ post.author.profile.class_year }}{% else %}BC Student{% endif %}

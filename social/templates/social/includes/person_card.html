@@ -1,0 +1,16 @@
+<article class="h-card c-person">
+  <a class="c-person-link" href="{% url 'person_profile' person.pk %}">
+    {% if person.profile.avatar_url %}
+      <img class="h-avatar c-avatar" src="{{ person.profile.avatar_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}
+      <span class="h-avatar c-avatar" aria-hidden="true">{{ person.initials }}</span>
+    {% endif %}
+    <span class="c-person-info">
+      <strong>{{ person.display_name }}</strong>
+      <small>
+        Class of {{ person.profile.class_year }} · {{ person.profile.major }}{% if person.profile.second_major %} &amp; {{ person.profile.second_major }}{% endif %}
+      </small>
+    </span>
+  </a>
+  <div class="c-actions">{% include "social/includes/connection_actions.html" %}</div>
+</article>

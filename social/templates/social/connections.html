@@ -1,0 +1,88 @@
+{% extends "social/app_base.html" %}
+{% load static %}
+
+{% block title %}Connections{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/css/marketplace.css' %}">
+  <link rel="stylesheet" href="{% static 'social/css/profile.css' %}">
+{% endblock %}
+
+{% block app_content %}
+<div class="h-feed-layout">
+  <div class="h-feed-column">
+    {% if received %}
+      <section class="c-section" aria-labelledby="requests-title">
+        <h2 class="p-heading" id="requests-title">Connection requests <span class="c-count">{{ received|length }}</span></h2>
+        <div class="c-list">
+          {% for person in received %}{% include "social/includes/person_card.html" %}{% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    <section class="c-section" aria-labelledby="find-title">
+      <h2 class="p-heading" id="find-title">Find Eagles</h2>
+      <form class="m-search c-search" method="get" role="search">
+        <label class="h-visually-hidden" for="people-search">Search students</label>
+        <input id="people-search" type="search" name="q" value="{{ query }}" maxlength="100" placeholder="Search by name, email, or major">
+        <button class="m-button" type="submit">Search</button>
+      </form>
+      <p class="m-muted">
+        {% if query %}
+          {{ results|length }} result{{ results|length|pluralize }} for “{{ query }}”. <a class="p-cancel" href="{% url 'connections' %}">Clear</a>
+        {% else %}
+          Suggested for you: students in your class year or major.
+        {% endif %}
+      </p>
+      <div class="c-list">
+        {% for person in results %}
+          {% include "social/includes/person_card.html" %}
+        {% empty %}
+          <section class="h-card p-empty">
+            {% if query %}No students match that search.{% else %}No suggestions right now. Try searching for a classmate by name.{% endif %}
+          </section>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  <aside class="h-right-column" aria-label="Your network">
+    <section class="h-card h-widget">
+      <h2>Your connections <span class="c-count">{{ friends|length }}</span></h2>
+      {% for person in friends %}
+        <div class="c-mini">
+          <a class="c-person-link" href="{% url 'person_profile' person.pk %}">
+            {% if person.profile.avatar_url %}
+              <img class="h-avatar" src="{{ person.profile.avatar_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+            {% else %}
+              <span class="h-avatar" aria-hidden="true">{{ person.initials }}</span>
+            {% endif %}
+            <span class="c-person-info"><strong>{{ person.display_name }}</strong><small>Class of {{ person.profile.class_year }}</small></span>
+          </a>
+        </div>
+      {% empty %}
+        <p class="m-muted">No connections yet. Send a request to someone you know.</p>
+      {% endfor %}
+    </section>
+
+    {% if sent %}
+      <section class="h-card h-widget">
+        <h2>Sent requests</h2>
+        {% for person in sent %}
+          <div class="c-mini">
+            <a class="c-person-link" href="{% url 'person_profile' person.pk %}">
+              <span class="c-person-info"><strong>{{ person.display_name }}</strong><small>Waiting for a reply</small></span>
+            </a>
+            <form method="post" action="{% url 'connection_remove' person.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <button class="p-cancel c-link-button" type="submit">Cancel</button>
+            </form>
+          </div>
+        {% endfor %}
+      </section>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}
