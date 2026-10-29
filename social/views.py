@@ -1,13 +1,24 @@
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_http_methods, require_POST
 
 from .forms import CommentForm, ListingForm, PostForm, ProfileForm
-from .models import Comment, Listing, Post, PostImage, Profile
+from .models import (
+    Comment,
+    Conversation,
+    ConversationMember,
+    Listing,
+    Message,
+    Post,
+    PostImage,
+    Profile,
+)
 from .oauth import google_login, google_callback, sign_out
 
 def landing(request):
@@ -46,6 +57,11 @@ def app_context(request, page):
             "Your corner of campus",
             "How other Eagles see you on the Heights.",
         ),
+        "message_inbox": (
+            "Messages",
+            "Your conversations",
+            "Private and group conversations with other Eagles.",
+        ),
     }
 
     title, headline, intro = pages[page]
@@ -53,6 +69,7 @@ def app_context(request, page):
     navigation = [
     {"route": "home", "label": "Home Feed", "icon": "social/img/icons/home.png"},
     {"route": "connections", "label": "Connections", "icon": "social/img/icons/connections.png"},
+    {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg"},
     {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png"},
     {
         "route": "communities",
@@ -214,6 +231,13 @@ def listing_detail(request, listing_id):
     )
     context = app_context(request, "marketplace")
     context.update({"title": "Eagle Exchange", "listing": listing})
+    if listing.seller_id == request.user.pk:
+        context["buyer_conversation_count"] = listing.conversations.count()
+    else:
+        context["existing_conversation"] = _listing_conversation(listing, request.user)
+        context["default_message"] = (
+            f"Hi {listing.seller_name.split()[0]}, is your “{listing.title}” still available?"
+        )
     return render(request, "social/listing_detail.html", context)
 
 
@@ -331,3 +355,239 @@ def profile_edit(request):
     })
     template = "social/profile_setup.html" if onboarding else "social/profile_edit.html"
     return render(request, template, context)
+
+
+# ---------------------------------------------------------------------------
+# Messaging
+# ---------------------------------------------------------------------------
+
+MESSAGE_MAX_LENGTH = 4000
+
+
+def _conversation_queryset(user):
+    return (
+        Conversation.objects.filter(memberships__user=user)
+        .distinct()
+        .select_related("listing")
+        .prefetch_related(
+            Prefetch(
+                "memberships",
+                queryset=ConversationMember.objects.select_related("user"),
+                to_attr="member_list",
+            ),
+            Prefetch(
+                "messages",
+                queryset=Message.objects.select_related("sender").order_by("-created_at", "-pk"),
+                to_attr="recent_messages",
+            ),
+        )
+    )
+
+
+def _conversation_title(conversation, user):
+    if conversation.title:
+        return conversation.title
+    participants = [
+        member.user.get_full_name().strip() or member.user.email
+        for member in conversation.member_list
+        if member.user_id != user.pk
+    ]
+    return ", ".join(participants) or "Conversation"
+
+
+def _listing_conversation(listing, buyer):
+    """Return the existing buyer-seller conversation about a listing, if any."""
+    return (
+        Conversation.objects.filter(listing=listing, memberships__user=buyer)
+        .filter(memberships__user=listing.seller)
+        .order_by("created_at", "pk")
+        .first()
+    )
+
+
+def _clean_message_body(request):
+    body = request.POST.get("body", "").strip()
+    if not body:
+        return None, "Write a message before sending."
+    if len(body) > MESSAGE_MAX_LENGTH:
+        return None, "Messages must be 4,000 characters or fewer."
+    return body, None
+
+
+@login_required
+def message_inbox(request):
+    query = request.GET.get("q", "").strip()[:100]
+    conversations = _conversation_queryset(request.user)
+    if query:
+        matching_messages = Message.objects.filter(
+            conversation__memberships__user=request.user,
+            body__icontains=query,
+        ).values("conversation_id")
+        matching_participants = ConversationMember.objects.filter(
+            conversation__memberships__user=request.user,
+            user__email__icontains=query,
+        ).values("conversation_id")
+        conversations = conversations.filter(
+            Q(title__icontains=query)
+            | Q(listing__title__icontains=query)
+            | Q(pk__in=matching_messages)
+            | Q(pk__in=matching_participants)
+        )
+
+    conversation_rows = [
+        {
+            "conversation": conversation,
+            "title": _conversation_title(conversation, request.user),
+            "last_message": conversation.recent_messages[0] if conversation.recent_messages else None,
+            "member_count": len(conversation.member_list),
+        }
+        for conversation in conversations
+    ]
+    # Most recently active conversations first.
+    conversation_rows.sort(
+        key=lambda row: (
+            row["last_message"].created_at if row["last_message"] else row["conversation"].created_at
+        ),
+        reverse=True,
+    )
+    context = app_context(request, "message_inbox")
+    context.update({"query": query, "conversation_rows": conversation_rows})
+    return render(request, "social/messages.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def new_conversation(request):
+    form_data = {
+        "recipients": request.POST.get("recipients", ""),
+        "title": request.POST.get("title", ""),
+        "body": request.POST.get("body", ""),
+    }
+    errors = []
+    if request.method == "POST":
+        recipient_emails = {
+            email.strip().lower()
+            for email in form_data["recipients"].replace(";", ",").split(",")
+            if email.strip()
+        }
+        title = form_data["title"].strip()
+        body = form_data["body"].strip()
+        if len(form_data["recipients"]) > 2000:
+            errors.append("Recipient addresses must be 2,000 characters or fewer.")
+        if len(title) > 100:
+            errors.append("Conversation titles must be 100 characters or fewer.")
+        if not body:
+            errors.append("Write a message to start the conversation.")
+        elif len(body) > MESSAGE_MAX_LENGTH:
+            errors.append("Messages must be 4,000 characters or fewer.")
+        if not recipient_emails:
+            errors.append("Enter at least one recipient email address.")
+        if request.user.email.lower() in recipient_emails:
+            errors.append("You cannot add yourself as a recipient.")
+
+        recipient_accounts = (
+            get_user_model().objects.annotate(normalized_email=Lower("email"))
+            .filter(normalized_email__in=recipient_emails)
+            .order_by("pk")
+        )
+        recipients_by_email = {}
+        for recipient in recipient_accounts:
+            recipients_by_email.setdefault(recipient.email.lower(), recipient)
+        missing_emails = recipient_emails - set(recipients_by_email)
+        if missing_emails:
+            errors.append("No account was found for: " + ", ".join(sorted(missing_emails)))
+        recipients = [
+            recipient
+            for recipient in recipients_by_email.values()
+            if recipient.pk != request.user.pk
+        ]
+
+        if not errors:
+            with transaction.atomic():
+                conversation = Conversation.objects.create(title=title)
+                ConversationMember.objects.bulk_create(
+                    [
+                        ConversationMember(conversation=conversation, user=request.user),
+                        *[
+                            ConversationMember(conversation=conversation, user=recipient)
+                            for recipient in recipients
+                        ],
+                    ]
+                )
+                Message.objects.create(
+                    conversation=conversation,
+                    sender=request.user,
+                    body=body,
+                )
+            messages.success(request, "Your message has been sent.")
+            return redirect("message_conversation", conversation_id=conversation.pk)
+
+    context = app_context(request, "message_inbox")
+    context.update({"title": "New message", "form_data": form_data, "errors": errors})
+    return render(request, "social/new_conversation.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def message_conversation(request, conversation_id):
+    conversation = get_object_or_404(
+        _conversation_queryset(request.user),
+        pk=conversation_id,
+    )
+    if request.method == "POST":
+        body, error = _clean_message_body(request)
+        if error:
+            messages.error(request, error)
+        else:
+            Message.objects.create(
+                conversation=conversation,
+                sender=request.user,
+                body=body,
+            )
+            return redirect("message_conversation", conversation_id=conversation.pk)
+
+    listing = conversation.listing
+    context = app_context(request, "message_inbox")
+    context.update({
+        "title": _conversation_title(conversation, request.user),
+        "conversation": conversation,
+        "members": conversation.member_list,
+        "listing": listing,
+        # Sold listings are hidden from buyers, so only link when the page will open.
+        "listing_visible": bool(
+            listing and (not listing.is_sold or listing.seller_id == request.user.pk)
+        ),
+        "thread_messages": conversation.messages.select_related("sender").order_by("created_at", "pk"),
+    })
+    return render(request, "social/conversation.html", context)
+
+
+@login_required
+@require_POST
+def listing_message(request, listing_id):
+    """Message a listing's seller, reusing any earlier thread about the same item."""
+    listing = get_object_or_404(
+        Listing.objects.select_related("seller").filter(is_sold=False),
+        pk=listing_id,
+    )
+    if listing.seller_id == request.user.pk:
+        messages.error(request, "This is your listing. Buyers' messages will appear in your inbox.")
+        return redirect("listing_detail", listing_id=listing.pk)
+
+    body, error = _clean_message_body(request)
+    if error:
+        messages.error(request, error)
+        return redirect("listing_detail", listing_id=listing.pk)
+
+    with transaction.atomic():
+        conversation = _listing_conversation(listing, request.user)
+        if conversation is None:
+            conversation = Conversation.objects.create(listing=listing)
+            ConversationMember.objects.bulk_create([
+                ConversationMember(conversation=conversation, user=request.user),
+                ConversationMember(conversation=conversation, user=listing.seller),
+            ])
+        Message.objects.create(conversation=conversation, sender=request.user, body=body)
+
+    messages.success(request, f"Message sent to {listing.seller_name}.")
+    return redirect("message_conversation", conversation_id=conversation.pk)

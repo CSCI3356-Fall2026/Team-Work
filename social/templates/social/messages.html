@@ -1,0 +1,58 @@
+{% extends "social/app_base.html" %}
+
+{% block title %}Messages{% endblock %}
+
+{% block app_content %}
+  <section class="h-card h-messaging">
+    <div class="h-messaging-heading">
+      <div>
+        <span class="h-eyebrow">YOUR INBOX</span>
+        <h2>Conversations</h2>
+      </div>
+      <a class="h-message-button" href="{% url 'new_conversation' %}">New message</a>
+    </div>
+
+    <form class="h-message-search" method="get" action="{% url 'message_inbox' %}">
+      <label for="message-search">Search messages and conversations</label>
+      <div>
+        <input id="message-search" type="search" name="q" value="{{ query }}" placeholder="Search by message, title, or email">
+        <button type="submit">Search</button>
+        {% if query %}<a href="{% url 'message_inbox' %}">Clear</a>{% endif %}
+      </div>
+    </form>
+
+    <div class="h-conversation-list">
+      {% for row in conversation_rows %}
+        <a class="h-conversation-row" href="{% url 'message_conversation' row.conversation.pk %}">
+          <span class="h-conversation-avatar" aria-hidden="true">{{ row.title|slice:":1"|upper }}</span>
+          <span class="h-conversation-copy">
+            <strong>{{ row.title }}{% if row.conversation.listing %} <em class="h-conversation-tag">{{ row.conversation.listing.title|truncatechars:40 }}</em>{% endif %}</strong>
+            <span>
+              {% if row.last_message %}
+                {{ row.last_message.sender.get_full_name|default:row.last_message.sender.email }}:
+                {{ row.last_message.body|truncatechars:100 }}
+              {% else %}
+                No messages yet
+              {% endif %}
+            </span>
+          </span>
+          <span class="h-conversation-meta">
+            {% if row.member_count > 2 %}{{ row.member_count }} members · {% endif %}
+            {% if row.last_message %}{{ row.last_message.created_at|date:"M j, Y" }}{% endif %}
+          </span>
+        </a>
+      {% empty %}
+        <div class="h-message-empty">
+          {% if query %}
+            <h3>No matching conversations</h3>
+            <p>Try a different search, or clear the search to see your inbox.</p>
+          {% else %}
+            <h3>Your inbox is quiet</h3>
+            <p>Start a conversation with one or more campus members.</p>
+            <a class="h-message-button" href="{% url 'new_conversation' %}">Start a conversation</a>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

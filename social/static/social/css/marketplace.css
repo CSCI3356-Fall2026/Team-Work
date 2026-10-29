@@ -47,5 +47,15 @@
 .m-sold { padding: 12px; background: #f3e8ea; color: var(--maroon); border-radius: 8px; }
 .m-delete { margin-top: 24px; color: var(--maroon); font-size: 12px; }
 .m-delete summary { cursor: pointer; }
+.m-message-seller { margin-top: 12px; width: 100%; }
+.m-contact { border-top: 1px solid var(--h-border); padding-top: 20px; margin-top: 8px; scroll-margin-top: 24px; }
+.m-contact h3 { margin: 0 0 6px; font: 700 18px/1.4 "Playfair Display", Georgia, serif; overflow-wrap: anywhere; }
+.m-contact p { margin: 0 0 12px; }
+.m-contact form { display: grid; gap: 10px; }
+.m-contact textarea { width: 100%; min-width: 0; padding: 12px; border: 1px solid #d5c8bc; border-radius: 8px; background: white; color: var(--h-text); font: inherit; resize: vertical; }
+.m-contact textarea:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+.m-contact .m-button { justify-self: start; }
+.m-contact a, .m-inbox-note a { color: var(--maroon); font-weight: 600; }
+.m-inbox-note { margin-top: 20px; }
 @media (max-width: 950px) { .m-detail { grid-template-columns: minmax(0, 1fr); } .m-detail-photo { max-height: 450px; } }
 @media (max-width: 600px) { .m-grid { grid-template-columns: minmax(0, 1fr); } .m-toolbar { align-items: flex-start; } .m-photo { aspect-ratio: 2; } .m-form-card, .m-detail-body { padding: 20px; } }
