@@ -1,6 +1,7 @@
 from django import forms
+from django.utils import timezone
 
-from .models import Listing
+from .models import Listing, Profile
 #for creating posts on main page
 #Posts currently don't have a size limit, this should be changed later in development
 #Future features to implement:
@@ -104,13 +105,94 @@ class ListingForm(forms.ModelForm):
         help_texts = {"photo": "Upload a JPEG, PNG, or WebP photo (up to 5 MB)."}
 
     def clean_photo(self):
-        photo = self.cleaned_data["photo"]
-        if not getattr(photo, "content_type", None):
-            return photo  # Keep the existing photo when editing without a replacement.
-        if photo.size > 5 * 1024 * 1024:
-            raise forms.ValidationError("The photo must be 5 MB or smaller.")
-        if photo.image.format not in {"JPEG", "PNG", "WEBP"}:
-            raise forms.ValidationError("Use a JPEG, PNG, or WebP photo.")
-        if photo.image.width * photo.image.height > 20_000_000:
-            raise forms.ValidationError("The photo must be 20 megapixels or smaller.")
-        return photo
+        return validate_photo(self.cleaned_data["photo"])
+
+
+def validate_photo(photo):
+    if not getattr(photo, "content_type", None):
+        return photo  # Keep the existing photo when editing without a replacement.
+    if photo.size > 5 * 1024 * 1024:
+        raise forms.ValidationError("The photo must be 5 MB or smaller.")
+    if photo.image.format not in {"JPEG", "PNG", "WEBP"}:
+        raise forms.ValidationError("Use a JPEG, PNG, or WebP photo.")
+    if photo.image.width * photo.image.height > 20_000_000:
+        raise forms.ValidationError("The photo must be 20 megapixels or smaller.")
+    return photo
+
+
+def class_year_choices():
+    # The incoming first-year class graduates four years after the fall it starts.
+    today = timezone.localdate()
+    senior_year = today.year + (1 if today.month >= 8 else 0)
+    return [(year, f"Class of {year}") for year in range(senior_year, senior_year + 4)]
+
+
+class ProfileForm(forms.ModelForm):
+    # Fields a draft may hold; the photo cannot be kept outside a real upload.
+    DRAFT_FIELDS = ["class_year", "major", "second_major", "interests", "bio"]
+
+    class_year = forms.TypedChoiceField(coerce=int, label="Class year")
+    major = forms.ChoiceField(label="Major")
+    second_major = forms.ChoiceField(label="Second major", required=False)
+    interests = forms.MultipleChoiceField(
+        choices=[(tag, tag) for tag in Profile.INTERESTS],
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        help_text="Optional. Pick up to six.",
+    )
+    remove_photo = forms.BooleanField(label="Remove my uploaded photo", required=False)
+
+    class Meta:
+        model = Profile
+        fields = ["class_year", "major", "second_major", "interests", "bio", "photo"]
+        labels = {"bio": "Short bio", "photo": "Profile photo"}
+        widgets = {
+            "bio": forms.Textarea(attrs={"rows": 3, "maxlength": 300, "placeholder": "A line or two about you, e.g. dorm, teams, what you're into."}),
+            "photo": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+        }
+        help_texts = {
+            "bio": "Optional. Up to 300 characters.",
+            "photo": "Optional. Your Google photo is used until you upload one. JPEG, PNG, or WebP up to 5 MB.",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        majors = [(major, major) for major in Profile.MAJORS]
+        self.fields["class_year"].choices = [("", "Select your class year")] + class_year_choices()
+        self.fields["major"].choices = [("", "Select a major")] + majors
+        self.fields["second_major"].choices = [("", "None")] + majors
+        if not self.instance.photo:
+            del self.fields["remove_photo"]
+
+    def clean_photo(self):
+        return validate_photo(self.cleaned_data["photo"])
+
+    def clean_interests(self):
+        interests = self.cleaned_data["interests"]
+        if len(interests) > 6:
+            raise forms.ValidationError("Pick up to six interests.")
+        return interests
+
+    def clean(self):
+        cleaned_data = super().clean()
+        major = cleaned_data.get("major")
+        if major and major == cleaned_data.get("second_major"):
+            self.add_error("second_major", "Choose a different second major, or None.")
+        return cleaned_data
+
+    def save(self, commit=True):
+        profile = super().save(commit=False)
+        if self.cleaned_data.get("remove_photo") and "photo" not in self.files:
+            profile.photo = None
+        profile.draft = {}
+        profile.completed_at = profile.completed_at or timezone.now()
+        if commit:
+            profile.save()
+        return profile
+
+    def draft_data(self):
+        """Raw input for the draftable fields, saved without validation."""
+        return {
+            name: self.data.getlist(name) if name == "interests" else self.data.get(name, "")
+            for name in self.DRAFT_FIELDS
+        }
