@@ -744,3 +744,86 @@ class SuggestedEventTests(TestCase):
         self.client.post(reverse("event_edit", args=[event.pk]), data | {"tags": []})
         event.refresh_from_db()
         self.assertEqual(event.tags, [])
+
+
+class UnreadMessageTests(TestCase):
+    def setUp(self):
+        self.reader = get_user_model().objects.create_user(username="reader", email="reader@bc.edu")
+        self.sender = get_user_model().objects.create_user(username="writer", email="writer@bc.edu")
+        self.outsider = get_user_model().objects.create_user(username="outsider2", email="outsider2@bc.edu")
+        for user in [self.reader, self.sender, self.outsider]:
+            complete_profile(user)
+        self.conversation = Conversation.objects.create(title="Unread test")
+        for user in [self.reader, self.sender]:
+            ConversationMember.objects.create(conversation=self.conversation, user=user)
+        self.client.force_login(self.reader)
+
+    def test_badge_counts_incoming_only_and_opening_marks_only_this_member_read(self):
+        from .views import unread_messages
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="First incoming")
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="Second incoming")
+        Message.objects.create(conversation=self.conversation, sender=self.reader, body="Own message")
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, "2 unread messages")
+        self.assertEqual(response.context["conversation_rows"][0]["unread_count"], 2)
+        self.assertEqual(unread_messages(self.reader).count(), 2)
+        self.client.get(reverse("message_conversation", args=[self.conversation.pk]))
+        self.assertEqual(unread_messages(self.reader).count(), 0)
+        self.assertEqual(unread_messages(self.sender).count(), 1)
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="New after reading")
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+
+    def test_other_conversations_and_nonmembers_are_not_marked_read(self):
+        from .views import unread_messages
+        other = Conversation.objects.create(title="Another thread")
+        for user in [self.reader, self.sender]:
+            ConversationMember.objects.create(conversation=other, user=user)
+        Message.objects.create(conversation=other, sender=self.sender, body="Unread elsewhere")
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="Read here")
+        self.client.get(reverse("message_conversation", args=[self.conversation.pk]))
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+        self.assertEqual(unread_messages(self.outsider).count(), 0)
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(reverse("message_conversation", args=[other.pk])).status_code, 404)
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+
+
+class EventBadgeTests(TestCase):
+    def test_counts_distinct_other_people_at_shared_going_events_and_resets(self):
+        from datetime import timedelta
+        from .models import Event, EventRSVP
+        from .views import new_going_people_count
+        reader = get_user_model().objects.create_user(username="event_reader", email="reader@bc.edu")
+        other = get_user_model().objects.create_user(username="event_other", email="other@bc.edu")
+        complete_profile(reader)
+        complete_profile(other)
+        data = {"organizer": reader, "starts_at": timezone.now() + timedelta(days=1), "location": "Campus", "description": "Meetup"}
+        first = Event.objects.create(title="First", **data)
+        second = Event.objects.create(title="Second", **data)
+        unrelated = Event.objects.create(title="Unrelated", **data)
+        for event in [first, second]:
+            EventRSVP.objects.create(event=event, user=reader, status="going")
+            EventRSVP.objects.create(event=event, user=other, status="going")
+        EventRSVP.objects.create(event=unrelated, user=other, status="going")
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.force_login(reader)
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "1 new people going to your events")
+        self.client.get(reverse("event_detail", args=[first.pk]))
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.get(reverse("events"))
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.force_login(other)
+        # Re-saving Going must not create another notification.
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "going"})
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "interested"})
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "going"})
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.force_login(reader)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "not_going"})
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 0)

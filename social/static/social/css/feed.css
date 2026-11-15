@@ -1130,3 +1130,4 @@ img.h-avatar {
     font-size: 26px;
   }
 }
+.h-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--maroon); color: #fff; font-size: 10px; font-weight: 700; text-align: center; }

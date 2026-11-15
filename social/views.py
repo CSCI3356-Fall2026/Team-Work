@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
@@ -83,8 +83,8 @@ def app_context(request, page):
             to_user=request.user, status=Connection.Status.PENDING
         ).count(),
     },
-    {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg"},
-    {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png"},
+    {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg", "badge": unread_messages(request.user).count(), "badge_label": "unread messages"},
+    {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png", "badge": new_going_people_count(request.user), "badge_label": "new people going to your events"},
     {
         "route": "communities",
         "label": "Clubs & Communities",
@@ -557,6 +557,13 @@ def connection_remove(request, user_id):
 MESSAGE_MAX_LENGTH = 4000
 
 
+def unread_messages(user):
+    return Message.objects.filter(
+        conversation__memberships__user=user,
+        pk__gt=F("conversation__memberships__last_read_message_id"),
+    ).exclude(sender=user)
+
+
 def _conversation_queryset(user):
     return (
         Conversation.objects.filter(memberships__user=user)
@@ -627,12 +634,14 @@ def message_inbox(request):
             | Q(pk__in=matching_participants)
         )
 
+    unread_counts = dict(unread_messages(request.user).values("conversation_id").annotate(total=Count("pk")).values_list("conversation_id", "total"))
     conversation_rows = [
         {
             "conversation": conversation,
             "title": _conversation_title(conversation, request.user),
             "last_message": conversation.recent_messages[0] if conversation.recent_messages else None,
             "member_count": len(conversation.member_list),
+            "unread_count": unread_counts.get(conversation.pk, 0),
         }
         for conversation in conversations
     ]
@@ -739,6 +748,13 @@ def message_conversation(request, conversation_id):
             )
             return redirect("message_conversation", conversation_id=conversation.pk)
 
+    # Mark only messages loaded for this response; a concurrent new message stays unread.
+    thread_messages = list(conversation.messages.select_related("sender").order_by("created_at", "pk"))
+    if thread_messages:
+        latest_id = max(message.pk for message in thread_messages)
+        ConversationMember.objects.filter(
+            conversation=conversation, user=request.user, last_read_message_id__lt=latest_id,
+        ).update(last_read_message_id=latest_id)
     listing = conversation.listing
     context = app_context(request, "message_inbox")
     context.update({
@@ -750,7 +766,7 @@ def message_conversation(request, conversation_id):
         "listing_visible": bool(
             listing and (not listing.is_sold or listing.seller_id == request.user.pk)
         ),
-        "thread_messages": conversation.messages.select_related("sender").order_by("created_at", "pk"),
+        "thread_messages": thread_messages,
     })
     return render(request, "social/conversation.html", context)
 
@@ -795,6 +811,9 @@ def event_queryset():
 
 @login_required
 def events(request):
+    profile = request.user.profile
+    profile.events_seen_at = timezone.now()
+    profile.save(update_fields=["events_seen_at"])
     context = app_context(request, "events")
     query = request.GET.get("q", "").strip()[:150]
     scope = request.GET.get("scope", "suggested")
@@ -873,8 +892,20 @@ def event_rsvp(request, event_id):
         event.rsvps.filter(user=request.user).delete()
         messages.success(request, "Your RSVP was removed.")
     elif status in EventRSVP.Status.values:
-        EventRSVP.objects.update_or_create(event=event, user=request.user, defaults={"status": status})
+        rsvp, created = EventRSVP.objects.get_or_create(event=event, user=request.user, defaults={"status": status})
+        if not created and rsvp.status != status:
+            rsvp.status = status
+            rsvp.save(update_fields=["status", "updated_at"])
         messages.success(request, "Your RSVP was saved. You can change it at any time.")
     else:
         return HttpResponseBadRequest("Choose a valid RSVP response.")
     return redirect("event_detail", event_id=event.pk)
+
+
+def new_going_people_count(user):
+    my_events = EventRSVP.objects.filter(user=user, status=EventRSVP.Status.GOING).values("event_id")
+    others = EventRSVP.objects.filter(event_id__in=my_events, status=EventRSVP.Status.GOING).exclude(user=user)
+    seen_at = user.profile.events_seen_at
+    if seen_at is not None:
+        others = others.filter(updated_at__gt=seen_at)
+    return others.values("user_id").distinct().count()

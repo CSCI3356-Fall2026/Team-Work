@@ -100,7 +100,6 @@
 .c-lock { font-size: 28px; }
 .p-stats dd a { color: inherit; text-decoration: none; }
 .p-stats dd a:hover { color: var(--maroon); }
-.h-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--maroon); color: #fff; font-size: 10px; font-weight: 700; text-align: center; }
 
 @media (max-width: 600px) {
   .c-person { flex-direction: column; align-items: flex-start; }

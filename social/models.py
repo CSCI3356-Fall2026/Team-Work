@@ -59,6 +59,7 @@ class Profile(models.Model):
     # Unsaved form input, kept so an interrupted session can resume.
     draft = models.JSONField(default=dict, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    events_seen_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def is_complete(self):
@@ -244,6 +245,7 @@ class ConversationMember(models.Model):
         related_name="conversation_memberships",
     )
     joined_at = models.DateTimeField(auto_now_add=True)
+    last_read_message_id = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [

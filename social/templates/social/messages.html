@@ -37,6 +37,7 @@
             </span>
           </span>
           <span class="h-conversation-meta">
+            {% if row.unread_count %}<strong class="h-unread-badge">{{ row.unread_count }} unread</strong>{% endif %}
             {% if row.member_count > 2 %}{{ row.member_count }} members · {% endif %}
             {% if row.last_message %}{{ row.last_message.created_at|date:"M j, Y" }}{% endif %}
           </span>
