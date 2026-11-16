@@ -24,7 +24,7 @@ def get_dining_updates():
                 raise ValueError("Unexpected dining JSON format")
             cache.set(cache_key, data, 300)
         except (requests.RequestException, ValueError, AttributeError):
-            return []
+            data = {"items": []}
 
     today = now.date()
     weekday = (today.weekday() + 1) % 7
@@ -110,9 +110,88 @@ def get_dining_updates():
 
         updates.append(chosen)
 
+    
     updates.sort(key=lambda x: (not x["open"], x["name"]))
-    return updates
 
+    
+    # Only display the seven main dining locations.
+    allowed_locations = {
+        "Addie's",
+        "Carney's Dining Room",
+        "Lower Live",
+        "Stuart Hall Dining Room",
+        "Lyons Dining Area",
+        "Brookline Dining",
+        "College Road Cafe",
+    }
+
+    updates = [
+        update for update in updates
+        if update["name"] in allowed_locations
+    ]
+
+    # Always display Carney and Lower Live first.
+    priority = {
+        "Carney's Dining Room": 0,
+        "Lower Live": 1,
+    }
+
+    updates.sort(
+        key=lambda x: (
+            priority.get(x["name"], 2),
+            x["name"]
+        )
+    )
+
+    for update in updates:
+        if update["open"]:
+            update["time_label"] = (
+                f"Open until {format_time(update['end'])}"
+            )
+        elif update["status"] == "Opens today":
+            update["time_label"] = (
+                f"Opens at {format_time(update['start'])}"
+            )
+        else:
+            update["time_label"] = "Closed for today"
+
+
+    # Always display the two main dining halls.
+    featured_locations = [
+        "Carney's Dining Room",
+        "Lower Live",
+    ]
+
+    existing_names = {update["name"] for update in updates}
+
+    for name in featured_locations:
+        if name not in existing_names:
+            updates.append({
+                "name": name,
+                "session": "",
+                "open": False,
+                "status": "Unknown",
+                "start": None,
+                "end": None,
+                "hours": "",
+                "time_label": "Hours unavailable",
+                "url": DINING_URL,
+            })
+
+    # Keep Carney and Lower Live at the top.
+    priority = {
+        "Carney's Dining Room": 0,
+        "Lower Live": 1,
+    }
+
+    updates.sort(
+        key=lambda x: (
+            priority.get(x["name"], 2),
+            x["name"]
+        )
+    )
+
+    return updates
 
 def format_time(minutes):
     hour = (minutes // 60) % 24

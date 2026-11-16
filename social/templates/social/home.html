@@ -127,82 +127,95 @@
         {% endif %}
       </section>
 
+      
       <aside class="h-right-column" aria-label="Campus highlights">
         <section class="h-card h-widget">
           <h2>Eagle Net Updates</h2>
+            <div class="h-dining-details">
 
-          <ul class="h-update-list">
-            <li>    
-              <aside class="h-right-column" aria-label="Campus highlights">
-                <section class="h-card h-widget">
-                  <h2>Eagle Net Updates</h2>
+              <div class="h-dining-summary">
+                <span class="h-dining-heading">
+                  <span aria-hidden="true">🍽</span>
+                  Campus Dining
+                </span>
+              </div>
 
-                  <ul class="h-update-list">
+              <!-- Carney and Lower Live always visible -->
+              <div class="h-dining-list">
+                {% for dining in featured_dining %}
+                  <div class="h-dining-row">
+                    <div class="h-dining-info">
+                      <span class="h-dining-name">{{ dining.name }}</span>
+                      <span class="h-dining-time">{{ dining.time_label }}</span>
+                    </div>
+                    <span class="h-dining-status
+                      {% if dining.status == 'Unknown' %}is-unknown
+                      {% elif dining.open %}is-open{% endif %}">
 
-                    {% for dining in dining_updates %}
-                      <li>
-                        <span class="h-update-icon" aria-hidden="true">
-                          🍽
-                        </span>
+                      {% if dining.status == "Unknown" %}
+                        Unknown
+                      {% elif dining.open %}
+                        Open
+                      {% else %}
+                        Closed
+                      {% endif %}
 
-                        <span>
-                          <strong>{{ dining.name }}</strong>
+                    </span>
+                  </div>
+                {% empty %}
+                  <p class="h-dining-empty">
+                    Featured dining hours are currently unavailable.
+                  </p>
+                {% endfor %}
+              </div>
 
-                          {% if dining.open %}
-                            <span style="color: green;">● Open</span>
-                          {% else %}
-                            <span style="color: #888;">
-                              ● {{ dining.status }}
-                            </span>
-                          {% endif %}
+              <!-- Other dining locations are collapsible -->
+              <details class="h-other-dining">
+                <summary class="h-other-dining-summary">
+                  <span>Show other dining locations</span>
+                  <span class="h-dining-chevron" aria-hidden="true">⌄</span>
+                </summary>
 
-                          <small style="display: block;">
-                            {{ dining.session }} · {{ dining.hours }}
-                          </small>
-                        </span>
-                      </li>
-                    {% empty %}
-                      <li>
-                        <span class="h-update-icon" aria-hidden="true">⌖</span>
-                        <span>Dining hours are currently unavailable.</span>
-                      </li>
-                    {% endfor %}
-                  </ul>
+                <div class="h-dining-list">
+                  {% for dining in other_dining %}
+                    <div class="h-dining-row">
+                      <div class="h-dining-info">
+                        <span class="h-dining-name">{{ dining.name }}</span>
+                        <span class="h-dining-time">{{ dining.time_label }}</span>
+                      </div>
 
-                  <a
-                    href="https://www.bc.edu/bc-web/offices/aux-services/sites/dining/locations/whats-open.html"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    View all BC dining hours
-                  </a>
+                      <span class="h-dining-status {% if dining.open %}is-open{% endif %}">
+                        {% if dining.open %}Open{% else %}Closed{% endif %}
+                      </span>
+                    </div>
+                  {% empty %}
+                    <p class="h-dining-empty">
+                      No additional dining hours available.
+                    </p>
+                  {% endfor %}
+                </div>
+              </details>
 
-                </section>
-              </aside>
+              <a
+                class="h-dining-link"
+                href="https://www.bc.edu/bc-web/offices/aux-services/sites/dining/locations/whats-open.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View all dining hours ↗
+              </a>
 
-            </li>
+            </div>
 
-            <li>
-              <span class="h-update-icon h-update-gold" aria-hidden="true">
-                ⓘ
-              </span>
-              <span>Shuttle and campus notices are coming soon.</span>
-            </li>
-          </ul>
-        </section>
+         
 
-        <section class="h-card h-widget">
-          <h2>Trending on The Heights</h2>
-
-          <ul class="h-trending-list">
-            <li>#LifeOnTheHeights</li>
-            <li>#CampusCommunity</li>
-            <li>#GassonSunset</li>
-          </ul>
-
-          <p class="h-feature-note">Sample topics</p>
+          <div class="h-campus-notice">
+            <span aria-hidden="true">ⓘ</span>
+            <span>Shuttle and campus notices are coming soon.</span>
+          </div>
         </section>
       </aside>
+
     </div>
 
   {% else %}

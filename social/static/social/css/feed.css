@@ -960,6 +960,198 @@ img.h-avatar {
 }
 
 
+/* =========================================
+   EAGLE NET - CAMPUS DINING
+   ========================================= */
+
+.h-dining-details {
+  margin-top: 16px;
+}
+
+/* Collapsible header */
+.h-dining-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: #282323;
+}
+
+.h-dining-summary::marker {
+  content: "";
+}
+
+.h-dining-summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-dining-heading,
+.h-dining-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.h-dining-meta {
+  flex-shrink: 0;
+}
+
+.h-dining-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: #766e69;
+}
+
+.h-dining-chevron {
+  font-size: 17px;
+  transition: transform 0.2s ease;
+}
+
+.h-dining-details[open] .h-dining-chevron {
+  transform: rotate(180deg);
+}
+
+/* Dining list */
+.h-dining-list {
+  margin-top: 12px;
+}
+
+.h-dining-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e8dfd7;
+}
+
+.h-dining-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.h-dining-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #282323;
+  line-height: 1.4;
+}
+
+.h-dining-time {
+  font-size: 11px;
+  color: #766e69;
+}
+
+/* Open/closed badges */
+.h-dining-status {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #eeeae7;
+  color: #766e69;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.h-dining-status.is-open {
+  background: #e5f2e9;
+  color: #287445;
+}
+
+/* Official dining link */
+.h-dining-link {
+  display: block;
+  margin-top: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #861f30;
+  text-align: right;
+  text-decoration: none;
+}
+
+.h-dining-link:hover {
+  text-decoration: underline;
+}
+
+.h-dining-empty {
+  font-size: 12px;
+  color: #766e69;
+}
+
+/* Shuttle and campus notices */
+.h-campus-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e8dfd7;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #766e69;
+}
+
+
+/* Other dining locations dropdown */
+
+.h-other-dining {
+  margin-top: 12px;
+}
+
+.h-other-dining-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  color: #861f30;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.h-other-dining-summary::marker {
+  content: "";
+}
+
+.h-other-dining-summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-other-dining-summary:hover {
+  color: #571520;
+}
+
+.h-other-dining[open] .h-dining-chevron {
+  transform: rotate(180deg);
+}
+
+.h-other-dining .h-dining-list {
+  margin-top: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+
+.h-other-dining .h-dining-row:last-child {
+  border-bottom: none;
+}
+
+.h-dining-status.is-unknown {
+  background: #f5efe2;
+  color: #92733a;
+}
+
+
 /* =========================================================
    Other tabs
    ========================================================= */

@@ -136,7 +136,22 @@ def page(request, page, post_form=None):
 
         context["posts"] = feed_page
         context["post_form"] = post_form if post_form is not None else PostForm()
-        context["dining_updates"] = get_dining_updates()
+        dining_updates = get_dining_updates()
+
+        featured_names = {
+            "Carney's Dining Room",
+            "Lower Live",
+        }
+
+        context["featured_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] in featured_names
+        ]
+
+        context["other_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] not in featured_names
+        ]
     return render(request, "social/home.html", context)
 @login_required
 @require_POST
