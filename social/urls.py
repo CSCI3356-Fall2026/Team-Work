@@ -34,4 +34,5 @@ urlpatterns = [
     path("posts/create/", views.create_post,name="create_post"),
     path("posts/<int:post_id>/comments/", views.add_comment, name="add_comment"),
     path("posts/<int:post_id>/delete/", views.delete_post, name="delete_post"),
+    path("api/shuttles/", views.shuttle_data, name="shuttle_data"),
 ]

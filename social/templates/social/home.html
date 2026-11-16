@@ -126,8 +126,6 @@
         </nav>
         {% endif %}
       </section>
-
-      
       <aside class="h-right-column" aria-label="Campus highlights">
         <section class="h-card h-widget">
           <h2>Eagle Net Updates</h2>
@@ -206,13 +204,123 @@
               </a>
 
             </div>
+            <div class="h-shuttle-widget">
 
-         
+              <div class="h-shuttle-heading">
+                <span aria-hidden="true">🚌</span>
+                <span>BC Shuttle Tracker</span>
+              </div>
 
-          <div class="h-campus-notice">
-            <span aria-hidden="true">ⓘ</span>
-            <span>Shuttle and campus notices are coming soon.</span>
-          </div>
+              <form method="get" action="{% url 'home' %}"
+                    class="h-shuttle-controls">
+
+                <label for="shuttle-route">Shuttle route</label>
+                <select id="shuttle-route" name="shuttle_route">
+                  <option value="">Select a route</option>
+
+                  {% for route in shuttle_routes %}
+                    <option value="{{ route.id }}"
+                      {% if selected_route.id == route.id %}selected{% endif %}>
+                      {{ route.name }}
+                    </option>
+                  {% endfor %}
+                </select>
+
+                <label for="shuttle-stop">Shuttle stop</label>
+                <select id="shuttle-stop" name="shuttle_stop">
+                  {% if selected_route %}
+                    {% for stop in selected_route.stops %}
+                      <option value="{{ stop.id }}"
+                        {% if selected_stop.id == stop.id %}selected{% endif %}>
+                        {{ stop.name }}
+                      </option>
+                    {% endfor %}
+                  {% else %}
+                    <option value="">Select a route first</option>
+                  {% endif %}
+                </select>
+
+                <button type="submit" class="h-shuttle-button">
+                  Check Arrivals
+                </button>
+              </form>
+
+              {% if shuttle_error %}
+                <p class="h-dining-empty">{{ shuttle_error }}</p>
+
+              {% elif selected_route %}
+
+                <div class="h-shuttle-status">
+                  <span>Route status</span>
+                  <span>
+                    {% if selected_route.running %}
+                      Running
+                    {% else %}
+                      Not running
+                    {% endif %}
+                  </span>
+                </div>
+
+                {% if not selected_route.running %}
+                  <p class="h-dining-empty">
+                    This route is not currently running.
+                  </p>
+
+                {% elif shuttle_arrivals %}
+                  <div class="h-shuttle-arrival">
+                    <span class="h-shuttle-arrival-caption">
+                      Next arrival at {{ selected_stop.name }}
+                    </span>
+
+                    <strong>{{ shuttle_arrivals.0.label }}</strong>
+
+                    <span class="h-shuttle-arrival-detail">
+                      {% if shuttle_arrivals.0.live %}
+                        Estimated arrival
+                      {% else %}
+                        Scheduled arrival
+                      {% endif %}
+                    </span>
+                  </div>
+
+                  <div class="h-shuttle-upcoming">
+                    {% for arrival in shuttle_arrivals %}
+                      {% if not forloop.first %}
+                        <div class="h-shuttle-upcoming-row">
+                          <span>
+                            {% if arrival.live %}
+                              Estimated
+                            {% else %}
+                              Scheduled
+                            {% endif %}
+                          </span>
+                          <strong>{{ arrival.label }}</strong>
+                        </div>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+
+                {% else %}
+                  <p class="h-dining-empty">
+                    No upcoming arrivals available.
+                  </p>
+                {% endif %}
+
+              {% else %}
+                <p class="h-dining-empty">
+                  Select a shuttle route to see arrival times.
+                </p>
+              {% endif %}
+
+              <a class="h-dining-link"
+                href="https://bostoncollege.transloc.com/routes"
+                target="_blank"
+                rel="noopener noreferrer">
+                View live shuttle map ↗
+              </a>
+
+            </div>
+
         </section>
       </aside>
 

@@ -1100,6 +1100,7 @@ img.h-avatar {
 }
 
 
+
 /* Other dining locations dropdown */
 
 .h-other-dining {
@@ -1323,3 +1324,153 @@ img.h-avatar {
   }
 }
 .h-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--maroon); color: #fff; font-size: 10px; font-weight: 700; text-align: center; }
+
+
+/* =====================================
+   BC SHUTTLE TRACKER
+   ===================================== */
+
+.h-shuttle-widget {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid #e8dfd7;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.h-shuttle-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    color: #571520;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.h-shuttle-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+}
+
+.h-shuttle-controls label {
+    display: block;
+    margin-top: 6px;
+    color: #766e69;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.h-shuttle-controls select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 11px 12px;
+    border: 1px solid #e8dfd7;
+    border-radius: 8px;
+    background-color: #fff;
+    color: #282323;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.h-shuttle-controls select:focus {
+    outline: 2px solid #d9ba70;
+    outline-offset: 2px;
+}
+
+.h-shuttle-button {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 10px;
+    padding: 11px 14px;
+    border: none;
+    border-radius: 8px;
+    background-color: #861f30;
+    color: #fff;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.h-shuttle-button:hover {
+    background-color: #571520;
+}
+
+.h-shuttle-status {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin: 16px 0 12px;
+    color: #766e69;
+    font-size: 12px;
+}
+
+.h-shuttle-status span:last-child {
+    color: #571520;
+    font-weight: 700;
+}
+
+.h-shuttle-arrival {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px;
+    border: 1px solid #e8dfd7;
+    border-radius: 10px;
+    background-color: #f8f6f2;
+}
+
+.h-shuttle-arrival-caption {
+    color: #766e69;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.h-shuttle-arrival strong {
+    color: #861f30;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.h-shuttle-arrival-detail {
+    color: #766e69;
+    font-size: 12px;
+}
+
+.h-shuttle-upcoming {
+    margin: 12px 0;
+}
+
+.h-shuttle-upcoming-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 2px;
+    border-bottom: 1px solid #e8dfd7;
+    font-size: 12px;
+}
+
+.h-shuttle-upcoming-row span {
+    color: #766e69;
+}
+
+.h-shuttle-upcoming-row strong {
+    color: #571520;
+    font-weight: 700;
+}
+
+.h-shuttle-widget .h-dining-link {
+    display: inline-block;
+    margin-top: 12px;
+}
