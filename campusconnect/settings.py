@@ -32,5 +32,3 @@ GOOGLE_REDIRECT_URI = os.environ.get("GOOGLE_REDIRECT_URI", "http://127.0.0.1:80
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
-#for bus tracking 
-TRANSLOC_API_KEY = os.getenv("TRANSLOC_API_KEY", "")

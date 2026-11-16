@@ -22,16 +22,12 @@ DATE_PATTERN = re.compile(r"/Date\((-?\d+)(?:[+-]\d{4})?\)/")
 
 
 def transloc_request(endpoint, params):
-    api_key = getattr(settings, "TRANSLOC_API_KEY", "")
-
-    if not api_key:
-        raise ValueError("TRANSLOC_API_KEY is not configured.")
-
     response = requests.get(
-        BASE_URL + endpoint,
-        params={"apiKey": api_key, **params},
-        timeout=10,
-    )
+    BASE_URL + endpoint,
+    params=params,
+    timeout=10,
+)
+
     response.raise_for_status()
     return response.json()
 

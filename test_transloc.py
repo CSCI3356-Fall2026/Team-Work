@@ -1,32 +1,34 @@
 
 import requests
-import json
 
-URL = (
+BASE_URL = (
     "https://bostoncollege.transloc.com/"
-    "Services/JSONPRelay.svc/GetStopArrivalTimes"
+    "Services/JSONPRelay.svc/"
 )
 
-params = {
-    "apiKey": "8882812681",
-    "stopIds": "21",
-    "version": "",
+tests = {
+    "Routes": (
+        "GetRoutesForMapWithScheduleWithEncodedLine",
+        {"isDispatch": "false"},
+    ),
+    "Arrivals": (
+        "GetStopArrivalTimes",
+        {"stopIds": "21", "version": ""},
+    ),
 }
 
-try:
-    response = requests.get(URL, params=params, timeout=10)
+for name, (endpoint, params) in tests.items():
+    try:
+        response = requests.get(
+            BASE_URL + endpoint,
+            params=params,
+            timeout=5,
+        )
 
-    print("HTTP status:", response.status_code)
-    print("Content type:", response.headers.get("Content-Type"))
+        print(f"\n{name}")
+        print("Status:", response.status_code)
+        print("Content type:", response.headers.get("Content-Type"))
+        print("Response:", response.text[:300])
 
-    response.raise_for_status()
-
-    data = response.json()
-
-    print(json.dumps(data, indent=2)[:6000])
-
-except requests.RequestException as error:
-    print("Request failed:", error)
-except ValueError:
-    print("Response is not valid JSON:")
-    print(response.text[:1000])
+    except requests.RequestException as error:
+        print(f"{name}: {error}")
