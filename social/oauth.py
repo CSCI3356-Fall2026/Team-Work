@@ -77,11 +77,11 @@ def google_callback(request):
     user.last_name = (claims.get("family_name") or "")[:150]
     user.save()
     
-    Profile.objects.update_or_create(
-    user=user,
-    defaults={
-        "picture_url": claims.get("picture") or "",
-    },
+    profile, _ = Profile.objects.update_or_create(
+        user=user,
+        defaults={
+            "picture_url": claims.get("picture") or "",
+        },
     )
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     if settings.DEBUG:
@@ -91,7 +91,8 @@ def google_callback(request):
                 "given_name", "family_name", "picture", "locale",
             )
         }
-    return redirect("home")
+    # First-time students must finish their profile before reaching the feed.
+    return redirect("home" if profile.is_complete else "profile_edit")
 
 @require_POST
 def sign_out(request):

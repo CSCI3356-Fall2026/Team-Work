@@ -1,0 +1,6 @@
+{% if item.tags or item.hashtags %}
+  <ul class="h-feed-tags" aria-label="Feed tags">
+    {% for tag in item.tags %}<li><a href="{% url 'home' %}?tag={{ tag|urlencode }}">{{ tag }}</a></li>{% endfor %}
+    {% for tag in item.hashtags %}<li><a href="{% url 'home' %}?tag=%23{{ tag|urlencode }}">#{{ tag }}</a></li>{% endfor %}
+  </ul>
+{% endif %}

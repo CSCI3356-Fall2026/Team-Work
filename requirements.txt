@@ -2,3 +2,4 @@ Django>=5.2,<7.0
 google-auth>=2.40,<3
 requests>=2.32,<3
 Pillow>=13.0
+python-dotenv==1.0.1

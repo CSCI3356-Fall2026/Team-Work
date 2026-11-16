@@ -1,6 +1,14 @@
 {% extends "social/app_base.html" %}
+{% load static %}
 
 {% block title %}{{ title }}{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  {% if page == "home" %}
+    <link rel="stylesheet" href="{% static 'social/vendor/maplibre/maplibre-gl.css' %}">
+  {% endif %}
+{% endblock %}
 
 {% block app_content %}
   {% if page == "home" %}
@@ -15,10 +23,10 @@
             {% csrf_token %}
 
             <div class="h-composer-heading">
-              {% if user.profile.picture_url %}
+              {% if avatar_url %}
                 <img
                   class="h-avatar"
-                  src="{{ user.profile.picture_url }}"
+                  src="{{ avatar_url }}"
                   alt=""
                   referrerpolicy="no-referrer"
                 >
@@ -34,6 +42,22 @@
             {{ post_form.non_field_errors }}
             {{ post_form.body.errors }}
             {{ post_form.body }}
+
+            <div class="h-feed-fields" id="post-event-picker">
+              {{ post_form.event.label_tag }}
+              {{ post_form.event }}
+              {{ post_form.event.errors }}
+              <small>Tag an existing event. Set its category when creating or editing the event.</small>
+            </div>
+            <details class="h-interest-picker" {% if post_form.tags.value or post_form.tags.errors %}open{% endif %}>
+              <summary>Interest tags</summary>
+              <fieldset>
+                <legend class="h-visually-hidden">{{ post_form.tags.label }}</legend>
+                {{ post_form.tags }}
+                {{ post_form.tags.errors }}
+              </fieldset>
+            </details>
+            <p class="h-feature-note">Add hashtags in your post, like #GoEagles. Click a tag to explore the feed.</p>
 
             <div class="h-composer-actions">
               <div class="h-composer-tools">
@@ -62,12 +86,11 @@
                   </label>
                 </div>
 
-                <button
-                  class="h-tool-control h-event-control"
-                  type="button"
-                  disabled
-                  title="Event tagging is coming soon"
-                >
+                <button class="h-tool-control" type="button" id="event-tag-toggle" aria-expanded="{% if post_form.event.value or post_form.event.errors %}true{% else %}false{% endif %}" aria-controls="post-event-picker">
+                  <span aria-hidden="true">▦</span>
+                  <span>Event Tag</span>
+                </button>
+                <a class="h-tool-control" href="{% url 'event_create' %}">
                   <svg
                     width="20"
                     height="20"
@@ -81,8 +104,8 @@
                     <path d="M16 3v4M8 3v4M3 11h18"/>
                   </svg>
 
-                  <span>Event Tag</span>
-                </button>
+                  <span>Create event</span>
+                </a>
               </div>
 
               <button class="h-post-button" type="submit">
@@ -97,20 +120,55 @@
             </p>
           </form>
         </section>
+        <section class="h-card h-feed-filters" aria-label="Filter the feed">
+          <form method="get" action="{% url 'home' %}">
+            {% if feed_query %}<input type="hidden" name="q" value="{{ feed_query }}">{% endif %}
+            <div class="h-feed-fields">
+              <label for="feed-tag">Interest or hashtag</label>
+              <input id="feed-tag" name="tag" value="{{ feed_tag }}" list="feed-interest-options" maxlength="100" placeholder="Any interest or #hashtag">
+              <datalist id="feed-interest-options">
+                {% for interest in feed_interests %}<option value="{{ interest }}">{% endfor %}
+              </datalist>
+            </div>
+            <div class="h-feed-fields">
+              <label for="feed-category">Event category</label>
+              <select id="feed-category" name="category">
+                <option value="">All categories</option>
+                {% for value, label in event_categories %}
+                  <option value="{{ value }}" {% if feed_category == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button class="h-post-button" type="submit">Filter feed</button>
+            {% if feed_filtered %}<a href="{% url 'home' %}">Clear search and filters</a>{% endif %}
+          </form>
+          {% if feed_filtered %}
+            <p role="status">{{ posts.paginator.count }} result{{ posts.paginator.count|pluralize }}{% if feed_query %} for “{{ feed_query }}”{% endif %}{% if feed_tag %} tagged {{ feed_tag }}{% endif %}.</p>
+          {% endif %}
+        </section>
         <div class="h-post-list">
           {% for post in posts %}
-            {% include "social/includes/post_card.html" with post=post %}
+            {% if post.starts_at %}
+              {% include "social/includes/event_card.html" with event=post %}
+            {% else %}
+              {% include "social/includes/post_card.html" with post=post %}
+            {% endif %}
           {% empty %}
             <section class="h-card h-empty-feed">
-              <h2>Your campus conversation starts here</h2>
-              <p>Posts will appear here once they are available.</p>
+              {% if feed_filtered %}
+                <h2>No matching posts or events</h2>
+                <p>Try another search or tag, or <a href="{% url 'home' %}">clear the filters</a>.</p>
+              {% else %}
+                <h2>Your campus conversation starts here</h2>
+                <p>Posts will appear here once they are available.</p>
+              {% endif %}
             </section>
           {% endfor %}
         </div>
         {% if posts.has_other_pages %}
         <nav class="h-feed-pagination" aria-label="Feed pages">
           {% if posts.has_previous %}
-            <a href="?feed_page={{ posts.previous_page_number }}">
+            <a href="{% querystring feed_page=posts.previous_page_number %}">
               Newer posts
             </a>
           {% endif %}
@@ -120,46 +178,283 @@
           </span>
 
           {% if posts.has_next %}
-            <a href="?feed_page={{ posts.next_page_number }}">
+            <a href="{% querystring feed_page=posts.next_page_number %}">
               Older posts
             </a>
           {% endif %}
         </nav>
         {% endif %}
       </section>
-
       <aside class="h-right-column" aria-label="Campus highlights">
         <section class="h-card h-widget">
           <h2>Eagle Net Updates</h2>
+            <div class="h-dining-details">
 
-          <ul class="h-update-list">
-            <li>
-              <span class="h-update-icon" aria-hidden="true">⌖</span>
-              <span>Campus dining updates will appear here.</span>
-            </li>
+              <div class="h-dining-summary">
+                <span class="h-dining-heading">
+                  <span aria-hidden="true">🍽</span>
+                  Campus Dining
+                </span>
+              </div>
 
-            <li>
-              <span class="h-update-icon h-update-gold" aria-hidden="true">
-                ⓘ
-              </span>
-              <span>Shuttle and campus notices are coming soon.</span>
-            </li>
-          </ul>
+              <!-- Carney and Lower Live always visible -->
+              <div class="h-dining-list">
+                {% for dining in featured_dining %}
+                  <div class="h-dining-row">
+                    <div class="h-dining-info">
+                      <span class="h-dining-name">{{ dining.name }}</span>
+                      <span class="h-dining-time">{{ dining.time_label }}</span>
+                    </div>
+                    <span class="h-dining-status
+                      {% if dining.status == 'Unknown' %}is-unknown
+                      {% elif dining.open %}is-open{% endif %}">
+
+                      {% if dining.status == "Unknown" %}
+                        Unknown
+                      {% elif dining.open %}
+                        Open
+                      {% else %}
+                        Closed
+                      {% endif %}
+
+                    </span>
+                  </div>
+                {% empty %}
+                  <p class="h-dining-empty">
+                    Featured dining hours are currently unavailable.
+                  </p>
+                {% endfor %}
+              </div>
+
+              <!-- Other dining locations are collapsible -->
+              <details class="h-other-dining">
+                <summary class="h-other-dining-summary">
+                  <span>Show other dining locations</span>
+                  <span class="h-dining-chevron" aria-hidden="true">⌄</span>
+                </summary>
+
+                <div class="h-dining-list">
+                  {% for dining in other_dining %}
+                    <div class="h-dining-row">
+                      <div class="h-dining-info">
+                        <span class="h-dining-name">{{ dining.name }}</span>
+                        <span class="h-dining-time">{{ dining.time_label }}</span>
+                      </div>
+
+                      <span class="h-dining-status {% if dining.open %}is-open{% endif %}">
+                        {% if dining.open %}Open{% else %}Closed{% endif %}
+                      </span>
+                    </div>
+                  {% empty %}
+                    <p class="h-dining-empty">
+                      No additional dining hours available.
+                    </p>
+                  {% endfor %}
+                </div>
+              </details>
+
+              <a
+                class="h-dining-link"
+                href="https://www.bc.edu/bc-web/offices/aux-services/sites/dining/locations/whats-open.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View all dining hours ↗
+              </a>
+
+            </div>
+            <div class="h-shuttle-widget">
+
+             
+            <div class="h-shuttle-heading">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="5" y="3" width="14" height="16" rx="3"/>
+                <path d="M5 11h14"/>
+                <path d="M8 15h.01M16 15h.01"/>
+                <path d="M8 19v2M16 19v2"/>
+                <path d="M5 7h14"/>
+              </svg>
+
+              <span>BC Shuttle Tracker</span>
+            </div>
+
+
+              
+                {% if not selected_route %}
+
+                  <!-- STEP 1: Select a route -->
+                  <form method="get"
+                        action="{% url 'home' %}"
+                        class="h-shuttle-controls">
+
+                    <label for="shuttle-route">
+                      Step 1: Select your shuttle route
+                    </label>
+
+                    <select id="shuttle-route"
+                            name="shuttle_route"
+                            required>
+                      <option value="">Choose a route...</option>
+
+                      {% for route in shuttle_routes %}
+                        <option value="{{ route.id }}">
+                          {{ route.name }}
+                        </option>
+                      {% endfor %}
+                    </select>
+
+                    <button type="submit" class="h-shuttle-button">
+                      Continue to Stops
+                    </button>
+                  </form>
+
+                {% else %}
+
+                  <!-- STEP 2: Select a stop -->
+                  <form method="get"
+                        action="{% url 'home' %}"
+                        class="h-shuttle-controls">
+
+                    <input type="hidden"
+                          name="shuttle_route"
+                          value="{{ selected_route.id }}">
+
+                    <label>
+                      Selected route
+                    </label>
+
+                    <div class="h-shuttle-selected-route">
+                      {{ selected_route.name }}
+                    </div>
+
+                    <label for="shuttle-stop">
+                      Step 2: Select your shuttle stop
+                    </label>
+
+                    <select id="shuttle-stop"
+                            name="shuttle_stop"
+                            required>
+                      {% for stop in selected_route.stops %}
+                        <option value="{{ stop.id }}"
+                          {% if selected_stop.id == stop.id %}
+                            selected
+                          {% endif %}>
+                          {{ stop.name }}
+                        </option>
+                      {% endfor %}
+                    </select>
+
+                    <button type="submit" class="h-shuttle-button">
+                      Check Arrivals
+                    </button>
+
+                    <a href="{% url 'home' %}"
+                      class="h-shuttle-change-route">
+                      ← Change route
+                    </a>
+
+                  </form>
+
+                {% endif %}
+
+
+              {% if shuttle_error %}
+                <p class="h-dining-empty">{{ shuttle_error }}</p>
+
+              {% elif selected_route %}
+
+                <div class="h-shuttle-status">
+                  <span>Route status</span>
+                  <span>
+                    {% if selected_route.running %}
+                      Running
+                    {% else %}
+                      Not running
+                    {% endif %}
+                  </span>
+                </div>
+
+                {% if not selected_route.running %}
+                  <p class="h-dining-empty">
+                    This route is not currently running.
+                  </p>
+
+                {% elif shuttle_arrivals %}
+                  <div class="h-shuttle-arrival">
+                    <span class="h-shuttle-arrival-caption">
+                      Next arrival at {{ selected_stop.name }}
+                    </span>
+
+                    <strong>{{ shuttle_arrivals.0.label }}</strong>
+
+                    <span class="h-shuttle-arrival-detail">
+                      {% if shuttle_arrivals.0.live %}
+                        Estimated arrival
+                      {% else %}
+                        Scheduled arrival
+                      {% endif %}
+                    </span>
+                  </div>
+
+                  <div class="h-shuttle-upcoming">
+                    {% for arrival in shuttle_arrivals %}
+                      {% if not forloop.first %}
+                        <div class="h-shuttle-upcoming-row">
+                          <span>
+                            {% if arrival.live %}
+                              Estimated
+                            {% else %}
+                              Scheduled
+                            {% endif %}
+                          </span>
+                          <strong>{{ arrival.label }}</strong>
+                        </div>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+
+                {% else %}
+                  <p class="h-dining-empty">
+                    No upcoming arrivals available.
+                  </p>
+                {% endif %}
+
+              {% else %}
+                <p class="h-dining-empty">
+                  Select a shuttle route to see arrival times.
+                </p>
+              {% endif %}
+
+              <a class="h-dining-link"
+                href="https://bostoncollege.transloc.com/routes"
+                target="_blank"
+                rel="noopener noreferrer">
+                View live shuttle map ↗
+              </a>
+
+            </div>
+
         </section>
-
-        <section class="h-card h-widget">
-          <h2>Trending on The Heights</h2>
-
-          <ul class="h-trending-list">
-            <li>#LifeOnTheHeights</li>
-            <li>#CampusCommunity</li>
-            <li>#GassonSunset</li>
-          </ul>
-
-          <p class="h-feature-note">Sample topics</p>
+        <section class="h-card h-campus-map" aria-label="Campus map">
+          <div id="campus-map" class="h-campus-map-view" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
+          <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
+          <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
         </section>
       </aside>
+
     </div>
+    {{ map_events|json_script:"campus-map-events" }}
+<script type="module" src="{% static 'social/js/events-map.js' %}"></script>
 
   {% else %}
     <section class="h-card h-section-placeholder">
@@ -170,6 +465,16 @@
     </section>
   {% endif %}
   <script>
+  const eventToggle = document.getElementById("event-tag-toggle");
+  const eventPicker = document.getElementById("post-event-picker");
+  if (eventToggle && eventPicker) {
+    eventPicker.hidden = eventToggle.getAttribute("aria-expanded") !== "true";
+    eventToggle.addEventListener("click", () => {
+      eventPicker.hidden = !eventPicker.hidden;
+      eventToggle.setAttribute("aria-expanded", String(!eventPicker.hidden));
+      if (!eventPicker.hidden) eventPicker.querySelector("select").focus();
+    });
+  }
   const photoInput = document.querySelector(".h-photo-picker input");
   const photoStatus = document.getElementById("photo-selection");
 

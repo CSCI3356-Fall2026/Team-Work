@@ -1,0 +1,14 @@
+{% extends "social/events_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% if event %}{% url 'event_detail' event.pk %}{% else %}{% url 'events' %}{% endif %}">← {% if event %}Back to event{% else %}Back to events{% endif %}</a>
+<section class="h-card m-form-card">
+  <h2>{{ title }}</h2>
+  <p class="m-muted">Title, date and time, location, and description are required. Interest tags are optional. Your event will appear in Campus Events and the shared home feed. You can edit or delete it afterward.</p>
+  <form method="post" novalidate>
+    {% csrf_token %}{{ form.non_field_errors }}
+    {% for field in form %}<div class="m-field">{% if field.name == "tags" %}<fieldset class="e-tag-picker"><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}{% if field.help_text %}<small class="m-muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}
+    {% if form.errors %}<p role="alert">Please correct the errors above.</p>{% endif %}
+    <div class="m-actions"><button class="m-button" type="submit">{% if event %}Save changes{% else %}Publish event{% endif %}</button><a class="m-button m-button-light" href="{% if event %}{% url 'event_detail' event.pk %}{% else %}{% url 'events' %}{% endif %}">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}

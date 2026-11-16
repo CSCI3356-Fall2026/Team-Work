@@ -40,13 +40,18 @@
           >
 
           <span>{{ item.label }}</span>
+          {% if item.badge %}<span class="h-nav-badge" aria-label="{{ item.badge }} {{ item.badge_label|default:"pending requests" }}">{{ item.badge }}</span>{% endif %}
         </a>
       {% endfor %}
     </nav>
 
     <div class="h-account">
       <a class="h-account-link" href="{% url 'profile' %}">
-        <span class="h-avatar">{{ user_initials }}</span>
+        {% if avatar_url %}
+          <img class="h-avatar" src="{{ avatar_url }}" alt="" referrerpolicy="no-referrer">
+        {% else %}
+          <span class="h-avatar">{{ user_initials }}</span>
+        {% endif %}
 
         <span class="h-account-details">
           <strong>{{ display_name }}</strong>
@@ -66,16 +71,19 @@
       <h1>{{ title }}</h1>
 
       <div class="h-header-actions">
-        <label class="h-search">
-          <span aria-hidden="true">⌕</span>
-
+        <form class="h-search" method="get" action="{% url 'home' %}" role="search">
+          {% if feed_tag %}<input type="hidden" name="tag" value="{{ feed_tag }}">{% endif %}
+          {% if feed_category %}<input type="hidden" name="category" value="{{ feed_category }}">{% endif %}
           <input
             type="search"
+            name="q"
+            value="{{ feed_query }}"
+            maxlength="200"
             placeholder="Search the Heights..."
-            aria-label="Search the Heights, coming soon"
-            disabled
+            aria-label="Search posts and events"
           >
-        </label>
+          <button type="submit" aria-label="Search posts and events">⌕</button>
+        </form>
 
         <button
           class="h-notification"

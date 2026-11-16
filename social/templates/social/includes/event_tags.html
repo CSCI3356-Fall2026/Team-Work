@@ -1,0 +1,4 @@
+{% if event.category %}
+  <p><a class="h-category-tag" href="{% url 'home' %}?category={{ event.category|urlencode }}">{{ event.get_category_display }}</a></p>
+{% endif %}
+{% include "social/includes/feed_tags.html" with item=event %}

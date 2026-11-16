@@ -2,7 +2,7 @@
 
 A Django project with a screenshot-inspired landing page and Google OAuth sign-in restricted to verified Boston College Google Workspace accounts (`@bc.edu`). Credentials are entered on Google’s website; this app does not collect passwords.
 
-All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections, Communities & Clubs, Events, and Profile currently show placeholder content.
+All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections supports friend requests, Profile supports student profiles, and Events supports event management and RSVPs. Communities & Clubs currently shows placeholder content.
 
 ## Run locally
 
@@ -172,3 +172,20 @@ separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
 
+## Events campus map
+
+The events list includes a 3D Boston College campus map using MapLibre GL JS and
+[OpenFreeMap](https://openfreemap.org/quick_start/). No API key is required.
+The map needs an internet connection and a browser with WebGL support. Event
+locations come from the curated dropdown in `social/locations.py`. Markers group
+events at each location, with links to event details. The events map follows the
+selected filters; the home map shows upcoming events. Older unrecognized locations
+need to be updated through the event editor before they appear on a map.
+
+Browser assets are checked into Django static files. To refresh them after changing
+MapLibre (use Node.js 22 or newer):
+
+```bash
+npm ci
+npm run build:maps
+```

@@ -1,22 +1,35 @@
+from .dining import get_dining_updates
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, F, Prefetch, Q
+from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
+from django.http import JsonResponse
+from .shuttles import get_routes, get_arrivals
+import requests
 
-from .forms import CommentForm, ListingForm, PostForm
+from .forms import EventForm, CommentForm, ListingForm, PostForm, ProfileForm
 from .models import (
+    Event,
+    EventRSVP,
     Comment,
+    Connection,
     Conversation,
     ConversationMember,
     Listing,
     Message,
     Post,
     PostImage,
+    Profile,
 )
 from .oauth import google_login, google_callback, sign_out
 
@@ -54,7 +67,7 @@ def app_context(request, page):
         "profile": (
             "Profile",
             "Your corner of campus",
-            "Your activity and connections will appear here.",
+            "How other Eagles see you on the Heights.",
         ),
         "message_inbox": (
             "Messages",
@@ -67,9 +80,16 @@ def app_context(request, page):
 
     navigation = [
     {"route": "home", "label": "Home Feed", "icon": "social/img/icons/home.png"},
-    {"route": "connections", "label": "Connections", "icon": "social/img/icons/connections.png"},
-    {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg"},
-    {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png"},
+    {
+        "route": "connections",
+        "label": "Connections",
+        "icon": "social/img/icons/connections.png",
+        "badge": Connection.objects.filter(
+            to_user=request.user, status=Connection.Status.PENDING
+        ).count(),
+    },
+    {"route": "message_inbox", "label": "Messages", "icon": "social/img/icons/messages.svg", "badge": unread_messages(request.user).count(), "badge_label": "unread messages"},
+    {"route": "events", "label": "Campus Events", "icon": "social/img/icons/events.png", "badge": new_going_people_count(request.user), "badge_label": "new people going to your events"},
     {
         "route": "communities",
         "label": "Clubs & Communities",
@@ -103,33 +123,114 @@ def app_context(request, page):
         "display_name": display_name,
         "first_name": first_name,
         "user_initials": initials,
+        "avatar_url": getattr(getattr(request.user, "profile", None), "avatar_url", ""),
     }
     return context
-
 
 @login_required
 def page(request, page, post_form=None):
     context = app_context(request, page)
-    if page == "home":
-        posts = (
-            Post.objects
-            .select_related("author", "author__profile")
-            .prefetch_related(
-                "images",
-                Prefetch(
-                    "comments",
-                    queryset=Comment.objects.select_related("author"),
-                ),
-            )
-        )
 
-        feed_page = Paginator(posts, 20).get_page(
+    if page == "home":
+        query = request.GET.get("q", "").strip()[:200]
+        tag = request.GET.get("tag", "").strip()[:100]
+        category = request.GET.get("category", "").strip()
+        items = filter_feed(feed_posts(), event_queryset(), query, tag, category)
+        feed_page = Paginator(sorted(
+            items,
+            key=lambda item: (item.created_at, item.pk),
+            reverse=True,
+        ), 20).get_page(
             request.GET.get("feed_page")
         )
 
+        context["map_events"] = event_map_data(event_queryset().filter(starts_at__gte=timezone.now()))
         context["posts"] = feed_page
-        context["post_form"] = post_form if post_form is not None else PostForm()
+        context.update({
+            "feed_query": query,
+            "feed_tag": tag,
+            "feed_category": category,
+            "feed_interests": Profile.INTERESTS,
+            "event_categories": Event.Category.choices,
+            "feed_filtered": bool(query or tag or category),
+        })
+        context["post_form"] = (
+            post_form if post_form is not None else PostForm()
+        )
+
+        # Campus Dining
+        dining_updates = get_dining_updates()
+
+        featured_names = {
+            "Carney's Dining Room",
+            "Lower Live",
+        }
+
+        context["featured_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] in featured_names
+        ]
+
+        context["other_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] not in featured_names
+        ]
+
+        # BC Shuttle Tracker (no JavaScript)
+        shuttle_routes = []
+        selected_route = None
+        selected_stop = None
+        shuttle_arrivals = []
+        shuttle_error = None
+
+        try:
+            shuttle_routes = get_routes()
+
+            route_id = request.GET.get("shuttle_route")
+            stop_id = request.GET.get("shuttle_stop")
+
+            if route_id:
+                selected_route = next(
+                    (
+                        route for route in shuttle_routes
+                        if str(route["id"]) == route_id
+                    ),
+                    None,
+                )
+
+            if selected_route:
+                if stop_id:
+                    selected_stop = next(
+                        (
+                            stop for stop in selected_route["stops"]
+                            if str(stop["id"]) == stop_id
+                        ),
+                        None,
+                    )
+
+                if selected_stop is None and selected_route["stops"]:
+                    selected_stop = selected_route["stops"][0]
+
+                if selected_stop and selected_route["running"]:
+                    shuttle_arrivals = get_arrivals(
+                        selected_route["id"],
+                        selected_stop["id"],
+                    )
+
+        except Exception as e:
+            print("SHUTTLE ERROR:", repr(e))
+            shuttle_error = "Shuttle information is temporarily unavailable."
+
+        context.update({
+            "shuttle_routes": shuttle_routes,
+            "selected_route": selected_route,
+            "selected_stop": selected_stop,
+            "shuttle_arrivals": shuttle_arrivals,
+            "shuttle_error": shuttle_error,
+        })
+
     return render(request, "social/home.html", context)
+
 @login_required
 @require_POST
 def create_post(request):
@@ -145,6 +246,8 @@ def create_post(request):
             post = Post.objects.create(
                 author=request.user,
                 body=form.cleaned_data["body"],
+                tags=form.cleaned_data["tags"],
+                event=form.cleaned_data["event"],
             )
 
             for uploaded_image in form.cleaned_data["images"]:
@@ -299,11 +402,295 @@ def listing_delete(request, listing_id):
     return redirect("marketplace")
 
 
+def filter_feed(posts, events, query="", tag="", category=""):
+    """Search the shared feed; keep feed matching separate from other search sources."""
+    terms = query.casefold().split()
+    selected_tag = tag.casefold()
+    results = []
+    for item in [*posts, *events]:
+        event = item if isinstance(item, Event) else item.event
+        interests = item.tags + (event.tags if event and event is not item else [])
+        hashtags = item.hashtags
+        if event and event is not item:
+            hashtags = list(dict.fromkeys(hashtags + event.hashtags))
+        if selected_tag:
+            if selected_tag.startswith("#"):
+                if selected_tag[1:] not in hashtags:
+                    continue
+            elif selected_tag not in [interest.casefold() for interest in interests]:
+                continue
+        if category and (not event or event.category != category):
+            continue
+        text = item.body if isinstance(item, Post) else ""
+        if event:
+            text += f" {event.title} {event.description} {event.location} {event.get_category_display()}"
+        searchable = f"{text} {' '.join(interests)}".casefold()
+        # A hashtag query matches a complete hashtag, not a longer hashtag prefix.
+        if not all(
+            term[1:] in hashtags if term.startswith("#") else term in searchable
+            for term in terms
+        ):
+            continue
+        results.append(item)
+    return results
+
+
+def feed_posts():
+    return (
+        Post.objects
+        .select_related("author", "author__profile", "event")
+        .prefetch_related(
+            "images",
+            Prefetch("comments", queryset=Comment.objects.select_related("author")),
+        )
+    )
+
+
+@login_required
+def profile(request):
+    context = app_context(request, "profile")
+    context.update(profile_context(request.user, is_self=True, can_see_private=True))
+    return render(request, "social/profile.html", context)
+
+
+def profile_context(person, is_self, can_see_private):
+    name = student_name(person)
+    return {
+        "person": person,
+        "profile_name": name,
+        "profile_initials": "".join(word[0] for word in name.split()[:2]).upper(),
+        "profile": person.profile,
+        "is_self": is_self,
+        "can_see_private": can_see_private,
+        "posts": feed_posts().filter(author=person)[:5] if can_see_private else [],
+        "post_count": person.posts.count(),
+        "listings": person.listings.filter(is_sold=False)[:4] if can_see_private else [],
+        "connection_count": len(Connection.connected_user_ids(person)),
+    }
+
+
+@login_required
+def profile_edit(request):
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    onboarding = not profile.is_complete
+    if request.method == "POST":
+        form = ProfileForm(request.POST, request.FILES, instance=profile)
+        if "save_draft" in request.POST:
+            profile.draft = form.draft_data()
+            profile.save(update_fields=["draft"])
+            messages.success(request, "Draft saved. Your answers will be here when you come back.")
+            return redirect("profile_edit")
+        old_photo = profile.photo.name
+        old_banner = profile.banner.name
+        if form.is_valid():
+            saved = form.save(commit=False)
+            storage = saved.photo.storage
+            try:
+                with transaction.atomic():
+                    saved.save()
+                    if old_banner and old_banner != saved.banner.name:
+                        transaction.on_commit(lambda: storage.delete(old_banner))
+                    if old_photo and old_photo != saved.photo.name:
+                        transaction.on_commit(lambda: storage.delete(old_photo))
+            except Exception:
+                if saved.banner.name and saved.banner.name != old_banner:
+                    storage.delete(saved.banner.name)
+                if saved.photo.name and saved.photo.name != old_photo:
+                    storage.delete(saved.photo.name)
+                raise
+            if onboarding:
+                messages.success(request, f"Welcome to the Heights, {request.user.first_name or 'Eagle'}!")
+                return redirect("home")
+            messages.success(request, "Your profile was updated.")
+            return redirect("profile")
+    else:
+        # A saved draft takes priority over the stored profile values.
+        form = ProfileForm(instance=profile, initial=profile.draft or None)
+
+    context = app_context(request, "profile")
+    context.update({
+        "title": "Complete your profile" if onboarding else "Edit profile",
+        "form": form,
+        "profile": profile,
+        "onboarding": onboarding,
+        "has_draft": bool(profile.draft),
+    })
+    template = "social/profile_setup.html" if onboarding else "social/profile_edit.html"
+    return render(request, template, context)
+
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+
+def student_name(user):
+    return user.get_full_name().strip() or user.email.split("@")[0] or "Eagle"
+
+
+def students(viewer):
+    """Other students who have finished setting up their profile."""
+    return (
+        get_user_model().objects
+        .filter(is_active=True, profile__completed_at__isnull=False)
+        .exclude(pk=viewer.pk)
+        .select_related("profile")
+    )
+
+
+def attach_connection_states(viewer, people):
+    """Set each person's relationship to the viewer: none, sent, received, or connected."""
+    people = list(people)
+    ids = [person.pk for person in people]
+    requests = Connection.objects.filter(
+        Q(from_user=viewer, to_user__in=ids) | Q(to_user=viewer, from_user__in=ids)
+    )
+    by_person = {request.other_user(viewer).pk: request for request in requests}
+    for person in people:
+        connection = by_person.get(person.pk)
+        person.connection = connection
+        person.display_name = student_name(person)
+        person.initials = "".join(word[0] for word in person.display_name.split()[:2]).upper()
+        if connection is None:
+            person.connection_state = "none"
+        elif connection.status == Connection.Status.ACCEPTED:
+            person.connection_state = "connected"
+        else:
+            person.connection_state = "sent" if connection.from_user_id == viewer.pk else "received"
+    return people
+
+
+def back_to(request, fallback="connections"):
+    target = request.POST.get("next", "")
+    if url_has_allowed_host_and_scheme(target, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(target)
+    return redirect(fallback)
+
+
+def accept_connection(connection):
+    connection.status = Connection.Status.ACCEPTED
+    connection.accepted_at = timezone.now()
+    connection.save(update_fields=["status", "accepted_at"])
+
+
+@login_required
+def connections(request):
+    user = request.user
+    query = request.GET.get("q", "").strip()[:100]
+    connected_ids = Connection.connected_user_ids(user)
+    received = Connection.objects.filter(to_user=user, status=Connection.Status.PENDING)
+    sent = Connection.objects.filter(from_user=user, status=Connection.Status.PENDING)
+
+    if query:
+        found = students(user)
+        for word in query.split():
+            found = found.filter(
+                Q(first_name__icontains=word) | Q(last_name__icontains=word)
+                | Q(email__icontains=word) | Q(profile__major__icontains=word)
+                | Q(profile__second_major__icontains=word)
+            )
+    else:
+        # Suggest students who share a major or class year and have no request with you yet.
+        profile = user.profile
+        related_ids = connected_ids | set(received.values_list("from_user_id", flat=True)) | set(sent.values_list("to_user_id", flat=True))
+        found = students(user).exclude(pk__in=related_ids).filter(
+            Q(profile__major__in=profile.majors) | Q(profile__second_major__in=profile.majors)
+            | Q(profile__class_year=profile.class_year)
+        )
+
+    context = app_context(request, "connections")
+    context.update({
+        "query": query,
+        "results": attach_connection_states(user, found.order_by("first_name", "last_name", "pk")[:12]),
+        "received": attach_connection_states(user, students(user).filter(pk__in=received.values("from_user_id"))),
+        "sent": attach_connection_states(user, students(user).filter(pk__in=sent.values("to_user_id"))),
+        "friends": attach_connection_states(user, students(user).filter(pk__in=connected_ids).order_by("first_name", "last_name")),
+    })
+    return render(request, "social/connections.html", context)
+
+
+@login_required
+def person_profile(request, user_id):
+    if user_id == request.user.pk:
+        return redirect("profile")
+    person = attach_connection_states(request.user, [get_object_or_404(students(request.user), pk=user_id)])[0]
+    context = app_context(request, "connections")
+    # Email, bio, interests, posts, and listings stay private until the request is accepted.
+    context.update(profile_context(person, is_self=False, can_see_private=person.connection_state == "connected"))
+    context["title"] = person.display_name
+    return render(request, "social/profile.html", context)
+
+
+@login_required
+@require_POST
+def connection_request(request, user_id):
+    other = get_object_or_404(students(request.user), pk=user_id)
+    name = student_name(other)
+    existing = Connection.between(request.user, other)
+    if existing is None:
+        with transaction.atomic():
+            Connection.objects.get_or_create(from_user=request.user, to_user=other)
+        messages.success(request, f"Connection request sent to {name}.")
+    elif existing.status == Connection.Status.PENDING and existing.to_user_id == request.user.pk:
+        # They already asked you, so sending one back accepts theirs.
+        accept_connection(existing)
+        messages.success(request, f"You're now connected with {name}.")
+    else:
+        messages.info(request, f"You already have a request or connection with {name}.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_accept(request, connection_id):
+    connection = get_object_or_404(
+        Connection.objects.select_related("from_user"),
+        pk=connection_id, to_user=request.user, status=Connection.Status.PENDING,
+    )
+    accept_connection(connection)
+    messages.success(request, f"You're now connected with {student_name(connection.from_user)}.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_decline(request, connection_id):
+    connection = get_object_or_404(
+        Connection, pk=connection_id, to_user=request.user, status=Connection.Status.PENDING,
+    )
+    connection.delete()
+    messages.success(request, "Request declined.")
+    return back_to(request)
+
+
+@login_required
+@require_POST
+def connection_remove(request, user_id):
+    """Cancel a request you sent, or remove an accepted connection."""
+    other = get_object_or_404(get_user_model(), pk=user_id)
+    connection = Connection.between(request.user, other)
+    if connection is None or (
+        connection.status == Connection.Status.PENDING and connection.to_user_id == request.user.pk
+    ):
+        messages.info(request, "There was nothing to remove.")
+    else:
+        was_connected = connection.status == Connection.Status.ACCEPTED
+        connection.delete()
+        messages.success(request, f"Removed {student_name(other)} from your connections." if was_connected else "Request cancelled.")
+    return back_to(request)
+
+
 # ---------------------------------------------------------------------------
 # Messaging
 # ---------------------------------------------------------------------------
 
 MESSAGE_MAX_LENGTH = 4000
+
+
+def unread_messages(user):
+    return Message.objects.filter(
+        conversation__memberships__user=user,
+        pk__gt=F("conversation__memberships__last_read_message_id"),
+    ).exclude(sender=user)
 
 
 def _conversation_queryset(user):
@@ -376,12 +763,14 @@ def message_inbox(request):
             | Q(pk__in=matching_participants)
         )
 
+    unread_counts = dict(unread_messages(request.user).values("conversation_id").annotate(total=Count("pk")).values_list("conversation_id", "total"))
     conversation_rows = [
         {
             "conversation": conversation,
             "title": _conversation_title(conversation, request.user),
             "last_message": conversation.recent_messages[0] if conversation.recent_messages else None,
             "member_count": len(conversation.member_list),
+            "unread_count": unread_counts.get(conversation.pk, 0),
         }
         for conversation in conversations
     ]
@@ -488,6 +877,13 @@ def message_conversation(request, conversation_id):
             )
             return redirect("message_conversation", conversation_id=conversation.pk)
 
+    # Mark only messages loaded for this response; a concurrent new message stays unread.
+    thread_messages = list(conversation.messages.select_related("sender").order_by("created_at", "pk"))
+    if thread_messages:
+        latest_id = max(message.pk for message in thread_messages)
+        ConversationMember.objects.filter(
+            conversation=conversation, user=request.user, last_read_message_id__lt=latest_id,
+        ).update(last_read_message_id=latest_id)
     listing = conversation.listing
     context = app_context(request, "message_inbox")
     context.update({
@@ -499,7 +895,7 @@ def message_conversation(request, conversation_id):
         "listing_visible": bool(
             listing and (not listing.is_sold or listing.seller_id == request.user.pk)
         ),
-        "thread_messages": conversation.messages.select_related("sender").order_by("created_at", "pk"),
+        "thread_messages": thread_messages,
     })
     return render(request, "social/conversation.html", context)
 
@@ -533,3 +929,189 @@ def listing_message(request, listing_id):
 
     messages.success(request, f"Message sent to {listing.seller_name}.")
     return redirect("message_conversation", conversation_id=conversation.pk)
+
+
+def event_map_data(events):
+    points = []
+    for event in events:
+        location = LOCATION_ALIASES.get(event.location, event.location)
+        coordinates = EVENT_LOCATIONS.get(location)
+        if coordinates:
+            points.append({
+                "title": event.title, "location": location, "description": event.description,
+                "coordinates": coordinates,
+                "starts_at": timezone.localtime(event.starts_at).strftime("%a, %b %d · %I:%M %p"),
+                "url": reverse("event_detail", args=[event.pk]),
+            })
+    return points
+
+
+# Events and RSVPs: all students can browse; only the organizer can manage an event.
+def event_queryset():
+    return Event.objects.select_related("organizer").annotate(
+        going_count=Count("rsvps", filter=Q(rsvps__status=EventRSVP.Status.GOING))
+    ).order_by("starts_at", "pk")
+
+
+@login_required
+def events(request):
+    profile = request.user.profile
+    profile.events_seen_at = timezone.now()
+    profile.save(update_fields=["events_seen_at"])
+    context = app_context(request, "events")
+    query = request.GET.get("q", "").strip()[:150]
+    scope = request.GET.get("scope", "suggested")
+    if scope not in {"suggested", "upcoming", "mine", "rsvped", "past"}:
+        scope = "suggested"
+    items = event_queryset()
+    if scope == "mine":
+        items = items.filter(organizer=request.user)
+    elif scope == "rsvped":
+        items = items.filter(rsvps__user=request.user, rsvps__status__in=["going", "interested"])
+    elif scope == "past":
+        items = items.filter(starts_at__lt=timezone.now()).order_by("-starts_at", "-pk")
+    else:
+        items = items.filter(starts_at__gte=timezone.now())
+    interests = [tag for tag in request.user.profile.interests if tag in Profile.INTERESTS]
+    if scope == "suggested":
+        # Quoted JSON strings match complete tags, not partial words (SQLite compatible).
+        match = Q(pk__in=[])
+        for interest in interests:
+            match |= Q(tags__icontains='"' + interest + '"')
+        items = items.filter(match)
+    if query:
+        items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
+    context["map_events"] = event_map_data(items)
+    context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
+    return render(request, "social/events.html", context)
+
+
+@login_required
+def event_detail(request, event_id):
+    event = get_object_or_404(event_queryset(), pk=event_id)
+    context = app_context(request, "events")
+    context.update({
+        "event": event, "title": event.title,
+        "rsvp": event.rsvps.filter(user=request.user).first(),
+        "rsvp_choices": EventRSVP.Status.choices,
+        "attendees": event.rsvps.filter(status=EventRSVP.Status.GOING).select_related("user"),
+    })
+    return render(request, "social/event_detail.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def event_form(request, event_id=None):
+    event = get_object_or_404(Event, pk=event_id, organizer=request.user) if event_id else None
+    form = EventForm(request.POST if request.method == "POST" else None, instance=event)
+    if request.method == "POST" and form.is_valid():
+        saved = form.save(commit=False)
+        saved.organizer = request.user
+        saved.save()
+        messages.success(request, "Event updated. Existing RSVPs are kept." if event else "Event published to the campus feed.")
+        return redirect("event_detail", event_id=saved.pk)
+    context = app_context(request, "events")
+    context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
+    return render(request, "social/event_form.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def event_delete(request, event_id):
+    event = get_object_or_404(Event, pk=event_id, organizer=request.user)
+    if request.method == "POST":
+        event.delete()
+        messages.success(request, "Event deleted. Its RSVPs were removed too.")
+        return redirect("events")
+    context = app_context(request, "events")
+    context.update({"event": event, "title": "Delete event"})
+    return render(request, "social/event_confirm_delete.html", context)
+
+
+@login_required
+@require_POST
+def event_rsvp(request, event_id):
+    event = get_object_or_404(Event, pk=event_id)
+    status = request.POST.get("status")
+    if status == "remove":
+        event.rsvps.filter(user=request.user).delete()
+        messages.success(request, "Your RSVP was removed.")
+    elif status in EventRSVP.Status.values:
+        rsvp, created = EventRSVP.objects.get_or_create(event=event, user=request.user, defaults={"status": status})
+        if not created and rsvp.status != status:
+            rsvp.status = status
+            rsvp.save(update_fields=["status", "updated_at"])
+        messages.success(request, "Your RSVP was saved. You can change it at any time.")
+    else:
+        return HttpResponseBadRequest("Choose a valid RSVP response.")
+    return redirect("event_detail", event_id=event.pk)
+
+
+def new_going_people_count(user):
+    my_events = EventRSVP.objects.filter(user=user, status=EventRSVP.Status.GOING).values("event_id")
+    others = EventRSVP.objects.filter(event_id__in=my_events, status=EventRSVP.Status.GOING).exclude(user=user)
+    seen_at = user.profile.events_seen_at
+    if seen_at is not None:
+        others = others.filter(updated_at__gt=seen_at)
+    return others.values("user_id").distinct().count()
+
+
+def shuttle_data(request):
+    try:
+        routes = get_routes()
+
+        route_id = request.GET.get("route")
+        stop_id = request.GET.get("stop")
+
+        if not route_id or not stop_id:
+            return JsonResponse({
+                "routes": routes,
+            })
+
+        try:
+            route_id = int(route_id)
+            stop_id = int(stop_id)
+        except ValueError:
+            return JsonResponse(
+                {"error": "Invalid route or stop."},
+                status=400,
+            )
+
+        selected_route = next(
+            (r for r in routes if r["id"] == route_id),
+            None,
+        )
+
+        if selected_route is None:
+            return JsonResponse(
+                {"error": "Route not found."},
+                status=404,
+            )
+
+        valid_stop = any(
+            stop["id"] == stop_id
+            for stop in selected_route["stops"]
+        )
+
+        if not valid_stop:
+            return JsonResponse(
+                {"error": "Stop does not belong to route."},
+                status=400,
+            )
+
+        arrivals = []
+
+        if selected_route["running"]:
+            arrivals = get_arrivals(route_id, stop_id)
+
+        return JsonResponse({
+            "route": selected_route,
+            "arrivals": arrivals,
+        })
+
+    except (ValueError, TypeError, KeyError, requests.RequestException):
+        return JsonResponse(
+            {"error": "Shuttle information is temporarily unavailable."},
+            status=503,
+        )
+

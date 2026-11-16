@@ -218,3 +218,5 @@ __marimo__/
 .streamlit/secrets.toml
 
 /media/
+# npm dependencies; MapLibre browser assets are copied with npm run build:maps.
+node_modules/

@@ -7,14 +7,22 @@ from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from .models import Conversation, ConversationMember, Listing, Message
+from .forms import class_year_choices
+from .models import Connection, Conversation, ConversationMember, Listing, Message, Profile
 
 
 def photo():
     stream = BytesIO()
     Image.new("RGB", (30, 30), "maroon").save(stream, format="PNG")
     return SimpleUploadedFile("lamp.png", stream.getvalue(), content_type="image/png")
+
+
+def complete_profile(user):
+    return Profile.objects.create(
+        user=user, class_year=class_year_choices()[0][0], major="Biology", completed_at=timezone.now()
+    )
 
 
 class MarketplaceTests(TestCase):
@@ -34,6 +42,8 @@ class MarketplaceTests(TestCase):
     def setUp(self):
         self.seller = get_user_model().objects.create_user(username="seller", email="seller@bc.edu", first_name="Sam")
         self.buyer = get_user_model().objects.create_user(username="buyer", email="buyer@bc.edu")
+        complete_profile(self.seller)
+        complete_profile(self.buyer)
         self.client.force_login(self.seller)
         self.data = {"title": "Desk lamp", "price": "10.25", "category": "dorm-decor", "description": "Great for late night studying."}
 
@@ -147,6 +157,77 @@ class MarketplaceTests(TestCase):
             self.assertEqual(self.client.get(reverse(route)).status_code, 200)
 
 
+@override_settings(MEDIA_ROOT=tempfile.gettempdir())
+class ProfileTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(username="eagle", email="eagle@bc.edu", first_name="Erin")
+        self.client.force_login(self.user)
+        self.year = class_year_choices()[1][0]
+        self.data = {"class_year": self.year, "major": "Computer Science", "second_major": "Economics", "interests": ["Tech", "Music"]}
+
+    def test_first_login_is_sent_to_setup_from_every_page(self):
+        for name in ["home", "marketplace", "events", "profile", "listing_create"]:
+            self.assertRedirects(self.client.get(reverse(name)), reverse("profile_edit"))
+        response = self.client.get(reverse("profile_edit"))
+        self.assertTemplateUsed(response, "social/profile_setup.html")
+
+    def test_class_year_and_major_are_required(self):
+        response = self.client.post(reverse("profile_edit"), {"bio": "Hi"})
+        self.assertEqual(set(response.context["form"].errors), {"class_year", "major"})
+        self.assertFalse(Profile.objects.get(user=self.user).is_complete)
+        self.assertRedirects(self.client.get(reverse("home")), reverse("profile_edit"))
+
+    def test_completing_setup_unlocks_feed_and_later_visits_skip_setup(self):
+        response = self.client.post(reverse("profile_edit"), self.data)
+        self.assertRedirects(response, reverse("home"))
+        profile = Profile.objects.get(user=self.user)
+        self.assertTrue(profile.is_complete)
+        self.assertEqual(profile.majors, ["Computer Science", "Economics"])
+        self.assertEqual(profile.interests, ["Tech", "Music"])
+        self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+        response = self.client.get(reverse("profile"))
+        self.assertContains(response, f"Class of {self.year}")
+        self.assertContains(response, "Computer Science &amp; Economics")
+        self.assertTemplateUsed(self.client.get(reverse("profile_edit")), "social/profile_edit.html")
+
+    def test_edit_after_setup_returns_to_profile(self):
+        self.client.post(reverse("profile_edit"), self.data)
+        response = self.client.post(reverse("profile_edit"), self.data | {"second_major": "", "bio": "Go Eagles"})
+        self.assertRedirects(response, reverse("profile"))
+        profile = Profile.objects.get(user=self.user)
+        self.assertEqual((profile.second_major, profile.bio), ("", "Go Eagles"))
+
+    def test_invalid_choices_are_rejected(self):
+        response = self.client.post(reverse("profile_edit"), self.data | {"second_major": "Computer Science"})
+        self.assertIn("second_major", response.context["form"].errors)
+        response = self.client.post(reverse("profile_edit"), self.data | {"interests": Profile.INTERESTS[:7]})
+        self.assertIn("interests", response.context["form"].errors)
+        response = self.client.post(reverse("profile_edit"), self.data | {"class_year": 1999})
+        self.assertIn("class_year", response.context["form"].errors)
+
+    def test_draft_survives_sign_out_and_is_cleared_on_finish(self):
+        self.client.post(reverse("profile_edit"), {"major": "Nursing", "interests": ["Food"], "save_draft": ""})
+        self.client.post(reverse("logout"))
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("profile_edit"))
+        self.assertContains(response, "restored the draft")
+        self.assertEqual(response.context["form"]["major"].value(), "Nursing")
+        self.assertFalse(Profile.objects.get(user=self.user).is_complete)
+        self.client.post(reverse("profile_edit"), self.data)
+        self.assertEqual(Profile.objects.get(user=self.user).draft, {})
+
+    def test_uploaded_photo_replaces_google_picture(self):
+        Profile.objects.create(user=self.user, picture_url="https://example.com/google.jpg")
+        self.client.post(reverse("profile_edit"), self.data | {"photo": photo()})
+        profile = Profile.objects.get(user=self.user)
+        self.assertTrue(profile.avatar_url.startswith("/media/profiles/"))
+        self.client.post(reverse("profile_edit"), self.data | {"remove_photo": "on"})
+        profile.refresh_from_db()
+        self.assertEqual(profile.avatar_url, "https://example.com/google.jpg")
+
+
+
+
 class MessagingTests(TestCase):
     def setUp(self):
         user_model = get_user_model()
@@ -170,6 +251,8 @@ class MessagingTests(TestCase):
             email="outsider@bc.edu",
             password="password",
         )
+        for user in (self.sender, self.recipient, self.other_member, self.outsider):
+            complete_profile(user)
 
     def test_creates_group_conversation_and_initial_message(self):
         self.client.force_login(self.sender)
@@ -294,6 +377,8 @@ class MarketplaceMessagingTests(TestCase):
         self.seller = users.create_user(username="seller", email="seller@bc.edu", first_name="Sam", last_name="Seller")
         self.buyer = users.create_user(username="buyer", email="buyer@bc.edu", first_name="Bea", last_name="Buyer")
         self.other_buyer = users.create_user(username="other", email="other@bc.edu")
+        for user in (self.seller, self.buyer, self.other_buyer):
+            complete_profile(user)
         self.listing = Listing.objects.create(
             seller=self.seller, photo=photo(), title="Desk lamp", price="10.25",
             category="dorm-decor", description="Great for late night studying.",
@@ -409,3 +494,447 @@ class MarketplaceMessagingTests(TestCase):
         response = self.client.get(reverse("message_conversation", args=[conversation.pk]))
         self.assertEqual(response.status_code, 404)
 
+
+
+class ConnectionTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.alex = users.create_user(username="alex", email="alex@bc.edu", first_name="Alex", last_name="Kim")
+        self.bea = users.create_user(username="bea", email="bea@bc.edu", first_name="Bea", last_name="Lopez")
+        self.cal = users.create_user(username="cal", email="cal@bc.edu", first_name="Cal")
+        for user in (self.alex, self.bea, self.cal):
+            complete_profile(user)
+        Profile.objects.filter(user=self.bea).update(bio="Secret bio", interests=["Music"])
+        self.client.force_login(self.alex)
+
+    def request(self, user):
+        return self.client.post(reverse("connection_request", args=[user.pk]))
+
+    def test_send_and_accept(self):
+        self.assertRedirects(self.request(self.bea), reverse("connections"))
+        connection = Connection.objects.get()
+        self.assertEqual((connection.from_user, connection.to_user, connection.status), (self.alex, self.bea, "pending"))
+        self.client.force_login(self.bea)
+        self.assertContains(self.client.get(reverse("connections")), 'class="h-nav-badge"')
+        self.client.post(reverse("connection_accept", args=[connection.pk]))
+        connection.refresh_from_db()
+        self.assertEqual(connection.status, "accepted")
+        self.assertEqual(Connection.connected_user_ids(self.alex), {self.bea.pk})
+
+    def test_decline_and_cancel_allow_a_new_request(self):
+        self.request(self.bea)
+        self.client.force_login(self.bea)
+        self.client.post(reverse("connection_decline", args=[Connection.objects.get().pk]))
+        self.assertFalse(Connection.objects.exists())
+        self.client.force_login(self.alex)
+        self.request(self.bea)
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertFalse(Connection.objects.exists())
+        self.request(self.bea)
+        self.assertEqual(Connection.objects.count(), 1)
+
+    def test_remove_connection(self):
+        Connection.objects.create(from_user=self.bea, to_user=self.alex, status="accepted")
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertFalse(Connection.objects.exists())
+
+    def test_requesting_back_accepts_and_duplicates_are_ignored(self):
+        Connection.objects.create(from_user=self.bea, to_user=self.alex)
+        self.request(self.bea)
+        self.request(self.bea)
+        self.assertEqual(list(Connection.objects.values_list("status", flat=True)), ["accepted"])
+
+    def test_only_recipient_can_respond_and_recipient_cannot_cancel(self):
+        connection = Connection.objects.create(from_user=self.bea, to_user=self.cal)
+        self.assertEqual(self.client.post(reverse("connection_accept", args=[connection.pk])).status_code, 404)
+        self.assertEqual(self.client.post(reverse("connection_decline", args=[connection.pk])).status_code, 404)
+        self.client.force_login(self.cal)
+        self.client.post(reverse("connection_remove", args=[self.bea.pk]))
+        self.assertEqual(Connection.objects.get().status, "pending")
+
+    def test_cannot_connect_with_self_or_unfinished_profiles_and_get_is_rejected(self):
+        self.assertEqual(self.request(self.alex).status_code, 404)
+        newcomer = get_user_model().objects.create_user(username="new", email="new@bc.edu")
+        self.assertEqual(self.request(newcomer).status_code, 404)
+        self.assertEqual(self.client.get(reverse("connection_request", args=[self.bea.pk])).status_code, 405)
+        self.assertFalse(Connection.objects.exists())
+
+    def test_private_details_hidden_until_connected(self):
+        url = reverse("person_profile", args=[self.bea.pk])
+        response = self.client.get(url)
+        self.assertContains(response, "Bea Lopez")
+        self.assertContains(response, "Connect to see more")
+        for private in ("bea@bc.edu", "Secret bio", "Music"):
+            self.assertNotContains(response, private)
+        Connection.objects.create(from_user=self.alex, to_user=self.bea)
+        self.assertNotContains(self.client.get(url), "Secret bio")
+        Connection.objects.update(status="accepted")
+        response = self.client.get(url)
+        for private in ("bea@bc.edu", "Secret bio", "Music"):
+            self.assertContains(response, private)
+        self.assertRedirects(self.client.get(reverse("person_profile", args=[self.alex.pk])), reverse("profile"))
+
+    def test_search_and_suggestions(self):
+        response = self.client.get(reverse("connections"), {"q": "bea lop"})
+        self.assertEqual([person.pk for person in response.context["results"]], [self.bea.pk])
+        suggested = {person.pk for person in self.client.get(reverse("connections")).context["results"]}
+        self.assertEqual(suggested, {self.bea.pk, self.cal.pk})
+        Connection.objects.create(from_user=self.alex, to_user=self.bea, status="accepted")
+        response = self.client.get(reverse("connections"))
+        self.assertEqual({person.pk for person in response.context["results"]}, {self.cal.pk})
+        self.assertEqual([person.pk for person in response.context["friends"]], [self.bea.pk])
+
+    def test_next_must_stay_on_site(self):
+        response = self.client.post(reverse("connection_request", args=[self.bea.pk]), {"next": "https://evil.example/"})
+        self.assertRedirects(response, reverse("connections"))
+        response = self.client.post(reverse("connection_remove", args=[self.bea.pk]), {"next": reverse("person_profile", args=[self.bea.pk])})
+        self.assertRedirects(response, reverse("person_profile", args=[self.bea.pk]))
+
+
+class EventTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from .models import Event
+        self.host = get_user_model().objects.create_user(username="host", email="host@bc.edu", first_name="Host")
+        self.student = get_user_model().objects.create_user(username="guest", email="guest@bc.edu", first_name="Guest")
+        complete_profile(self.host)
+        complete_profile(self.student)
+        self.client.force_login(self.host)
+        self.data = {"title": "Campus picnic", "starts_at": timezone.localtime(timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"), "location": "Stokes Lawn", "description": "Meet other Eagles."}
+        self.event = Event.objects.create(organizer=self.host, **(self.data | {"starts_at": timezone.now() + timedelta(days=2)}))
+        self.event.refresh_from_db()
+        self.data["starts_at"] = timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M")
+
+    def test_location_dropdown_rejects_unlisted_locations(self):
+        response = self.client.get(reverse("event_create"))
+        self.assertContains(response, '<select name="location"', html=False)
+        response = self.client.post(reverse("event_create"), self.data | {"location": "Unlisted place"})
+        self.assertIn("location", response.context["form"].errors)
+
+    def test_map_points_follow_event_locations_and_filters(self):
+        from .locations import EVENT_LOCATIONS
+        response = self.client.get(reverse("events"), {"scope": "upcoming"})
+        point = response.context["map_events"][0]
+        self.assertEqual(point["description"], self.event.description)
+        self.assertEqual(point["coordinates"], EVENT_LOCATIONS["Stokes Lawn"])
+        self.assertEqual(point["url"], reverse("event_detail", args=[self.event.pk]))
+        self.assertContains(response, 'id="campus-map-events"')
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
+        filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})
+        self.assertEqual(filtered.context["map_events"], [])
+        self.client.post(reverse("event_edit", args=[self.event.pk]), self.data | {"location": "Cleveland Circle"})
+        updated = self.client.get(reverse("events"), {"scope": "upcoming"})
+        self.assertEqual(updated.context["map_events"][0]["coordinates"], EVENT_LOCATIONS["Cleveland Circle"])
+
+    def test_create_read_update_delete_and_feed(self):
+        from .models import Event, EventRSVP
+        response = self.client.post(reverse("event_create"), self.data | {"title": "Study night"})
+        created = Event.objects.get(title="Study night")
+        self.assertRedirects(response, reverse("event_detail", args=[created.pk]))
+        self.assertContains(self.client.get(reverse("home")), "Study night")
+        self.assertContains(self.client.get(reverse("events"), {"scope": "upcoming"}), "Study night")
+        detail = self.client.get(reverse("event_detail", args=[created.pk]))
+        self.assertContains(detail, "Edit event")
+        self.assertContains(detail, "Delete event")
+        EventRSVP.objects.create(event=created, user=self.student, status="going")
+        self.client.post(reverse("event_edit", args=[created.pk]), self.data | {"title": "Updated study night"})
+        created.refresh_from_db()
+        self.assertEqual(created.title, "Updated study night")
+        self.assertEqual(created.rsvps.count(), 1)
+        self.assertContains(self.client.get(reverse("event_delete", args=[created.pk])), "Yes, delete event")
+        self.assertTrue(Event.objects.filter(pk=created.pk).exists())
+        self.client.post(reverse("event_delete", args=[created.pk]))
+        self.assertFalse(Event.objects.filter(pk=created.pk).exists())
+        self.assertFalse(EventRSVP.objects.filter(event_id=created.pk).exists())
+        self.assertNotContains(self.client.get(reverse("home")), "Updated study night")
+
+    def test_permissions_and_login(self):
+        self.client.force_login(self.student)
+        for route in ["event_edit", "event_delete"]:
+            url = reverse(route, args=[self.event.pk])
+            self.assertEqual(self.client.get(url).status_code, 404)
+            self.assertEqual(self.client.post(url, self.data).status_code, 404)
+        detail = self.client.get(reverse("event_detail", args=[self.event.pk]))
+        self.assertContains(detail, "Save RSVP")
+        self.assertNotContains(detail, "Edit event")
+        self.client.logout()
+        for route, args in [("events", []), ("event_create", []), ("event_detail", [self.event.pk]), ("event_edit", [self.event.pk]), ("event_delete", [self.event.pk]), ("event_rsvp", [self.event.pk])]:
+            self.assertEqual(self.client.get(reverse(route, args=args)).status_code, 302)
+
+    def test_required_fields_and_timezone_roundtrip(self):
+        from .models import Event
+        response = self.client.post(reverse("event_create"), {})
+        self.assertEqual(set(response.context["form"].errors), set(self.data))
+        self.assertEqual(Event.objects.count(), 1)
+        response = self.client.post(reverse("event_create"), self.data | {"starts_at": "bad"})
+        self.assertIn("starts_at", response.context["form"].errors)
+        response = self.client.get(reverse("event_edit", args=[self.event.pk]))
+        self.assertContains(response, f'value="{self.data["starts_at"]}"')
+        self.assertEqual(timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M"), self.data["starts_at"])
+
+    def test_rsvp_create_update_remove_and_invalid_status(self):
+        from .models import EventRSVP
+        self.client.force_login(self.student)
+        url = reverse("event_rsvp", args=[self.event.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.client.post(url, {"status": "going", "user": self.host.pk})
+        self.client.post(url, {"status": "going"})
+        self.assertEqual(self.event.rsvps.count(), 1)
+        rsvp = self.event.rsvps.get()
+        self.assertEqual(rsvp.user, self.student)
+        response = self.client.get(reverse("event_detail", args=[self.event.pk]))
+        self.assertEqual(response.context["event"].going_count, 1)
+        self.assertContains(response, "Guest")
+        for status in ["interested", "not_going"]:
+            self.client.post(url, {"status": status})
+            rsvp.refresh_from_db()
+            self.assertEqual(rsvp.status, status)
+        self.assertEqual(self.client.post(url, {"status": "invalid"}).status_code, 400)
+        self.assertEqual(EventRSVP.objects.count(), 1)
+        self.client.post(url, {"status": "remove"})
+        self.assertEqual(EventRSVP.objects.count(), 0)
+        self.client.post(url, {"status": "remove"})
+        self.assertEqual(EventRSVP.objects.count(), 0)
+
+    def test_filters_search_and_csrf(self):
+        from datetime import timedelta
+        from django.test import Client
+        from .models import Event, EventRSVP
+        Event.objects.create(organizer=self.student, title="Old gathering", starts_at=timezone.now() - timedelta(days=2), location="Library", description="Past event")
+        self.assertNotContains(self.client.get(reverse("events"), {"scope": "upcoming"}), "Old gathering")
+        self.assertContains(self.client.get(reverse("events"), {"scope": "past"}), "Old gathering")
+        self.assertNotContains(self.client.get(reverse("events"), {"scope": "mine"}), "Old gathering")
+        self.assertContains(self.client.get(reverse("events"), {"scope": "upcoming", "q": "Stokes"}), "Campus picnic")
+        self.assertNotContains(self.client.get(reverse("events"), {"scope": "upcoming", "q": "absent"}), "Campus picnic")
+        EventRSVP.objects.create(event=self.event, user=self.host, status="interested")
+        self.assertContains(self.client.get(reverse("events"), {"scope": "rsvped"}), "Campus picnic")
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.host)
+        self.assertEqual(csrf_client.post(reverse("event_delete", args=[self.event.pk])).status_code, 403)
+        self.assertEqual(csrf_client.post(reverse("event_rsvp", args=[self.event.pk]), {"status": "going"}).status_code, 403)
+
+
+class SuggestedEventTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from .models import Event
+        self.user = get_user_model().objects.create_user(username="interest_student", email="interest@bc.edu")
+        profile = complete_profile(self.user)
+        profile.interests = ["Tech", "Food"]
+        profile.save()
+        self.client.force_login(self.user)
+        self.Event = Event
+        self.data = {"organizer": self.user, "starts_at": timezone.now() + timedelta(days=2), "location": "Gasson", "description": "Meet on campus"}
+
+    def test_suggested_matches_any_tag_and_excludes_other_untagged_and_past_events(self):
+        from datetime import timedelta
+        self.Event.objects.create(**self.data, title="Tech meetup", tags=["Tech", "Gaming"])
+        self.Event.objects.create(**self.data, title="Food meetup", tags=["Food"])
+        self.Event.objects.create(**self.data, title="Music meetup", tags=["Music"])
+        self.Event.objects.create(**self.data, title="Untagged meetup")
+        self.Event.objects.create(**(self.data | {"starts_at": timezone.now() - timedelta(days=1)}), title="Old tech meetup", tags=["Tech"])
+        response = self.client.get(reverse("events"))
+        self.assertEqual(response.context["scope"], "suggested")
+        self.assertEqual({e.title for e in response.context["events"]}, {"Tech meetup", "Food meetup"})
+        self.assertNotContains(response, "Music meetup")
+        self.assertContains(self.client.get(reverse("events"), {"scope": "upcoming"}), "Music meetup")
+        response = self.client.get(reverse("events"), {"q": "Food"})
+        self.assertEqual([e.title for e in response.context["events"]], ["Food meetup"])
+        profile = self.user.profile
+        profile.interests = ["Music"]
+        profile.save()
+        self.assertEqual([e.title for e in self.client.get(reverse("events")).context["events"]], ["Music meetup"])
+
+    def test_no_interests_shows_empty_suggestions_with_profile_link(self):
+        profile = self.user.profile
+        profile.interests = []
+        profile.save()
+        self.Event.objects.create(**self.data, title="Tech meetup", tags=["Tech"])
+        response = self.client.get(reverse("events"))
+        self.assertEqual(len(response.context["events"]), 0)
+        self.assertContains(response, "Add interests to your profile")
+
+    def test_tag_choices_save_edit_clear_and_reject_unknown_values(self):
+        data = {"title": "Tagged event", "starts_at": timezone.localtime(self.data["starts_at"]).strftime("%Y-%m-%dT%H:%M"), "location": "O'Neill Library", "description": "Campus meetup", "tags": ["Tech", "Food"]}
+        self.client.post(reverse("event_create"), data)
+        event = self.Event.objects.get()
+        self.assertEqual(event.tags, ["Tech", "Food"])
+        self.assertContains(self.client.get(reverse("event_detail", args=[event.pk])), "Tech")
+        response = self.client.post(reverse("event_edit", args=[event.pk]), data | {"tags": ["Invented tag"]})
+        self.assertIn("tags", response.context["form"].errors)
+        self.client.post(reverse("event_edit", args=[event.pk]), data | {"tags": []})
+        event.refresh_from_db()
+        self.assertEqual(event.tags, [])
+
+
+class UnreadMessageTests(TestCase):
+    def setUp(self):
+        self.reader = get_user_model().objects.create_user(username="reader", email="reader@bc.edu")
+        self.sender = get_user_model().objects.create_user(username="writer", email="writer@bc.edu")
+        self.outsider = get_user_model().objects.create_user(username="outsider2", email="outsider2@bc.edu")
+        for user in [self.reader, self.sender, self.outsider]:
+            complete_profile(user)
+        self.conversation = Conversation.objects.create(title="Unread test")
+        for user in [self.reader, self.sender]:
+            ConversationMember.objects.create(conversation=self.conversation, user=user)
+        self.client.force_login(self.reader)
+
+    def test_badge_counts_incoming_only_and_opening_marks_only_this_member_read(self):
+        from .views import unread_messages
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="First incoming")
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="Second incoming")
+        Message.objects.create(conversation=self.conversation, sender=self.reader, body="Own message")
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, "2 unread messages")
+        self.assertEqual(response.context["conversation_rows"][0]["unread_count"], 2)
+        self.assertEqual(unread_messages(self.reader).count(), 2)
+        self.client.get(reverse("message_conversation", args=[self.conversation.pk]))
+        self.assertEqual(unread_messages(self.reader).count(), 0)
+        self.assertEqual(unread_messages(self.sender).count(), 1)
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="New after reading")
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+
+    def test_other_conversations_and_nonmembers_are_not_marked_read(self):
+        from .views import unread_messages
+        other = Conversation.objects.create(title="Another thread")
+        for user in [self.reader, self.sender]:
+            ConversationMember.objects.create(conversation=other, user=user)
+        Message.objects.create(conversation=other, sender=self.sender, body="Unread elsewhere")
+        Message.objects.create(conversation=self.conversation, sender=self.sender, body="Read here")
+        self.client.get(reverse("message_conversation", args=[self.conversation.pk]))
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+        self.assertEqual(unread_messages(self.outsider).count(), 0)
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(reverse("message_conversation", args=[other.pk])).status_code, 404)
+        self.assertEqual(unread_messages(self.reader).count(), 1)
+
+
+class EventBadgeTests(TestCase):
+    def test_counts_distinct_other_people_at_shared_going_events_and_resets(self):
+        from datetime import timedelta
+        from .models import Event, EventRSVP
+        from .views import new_going_people_count
+        reader = get_user_model().objects.create_user(username="event_reader", email="reader@bc.edu")
+        other = get_user_model().objects.create_user(username="event_other", email="other@bc.edu")
+        complete_profile(reader)
+        complete_profile(other)
+        data = {"organizer": reader, "starts_at": timezone.now() + timedelta(days=1), "location": "Campus", "description": "Meetup"}
+        first = Event.objects.create(title="First", **data)
+        second = Event.objects.create(title="Second", **data)
+        unrelated = Event.objects.create(title="Unrelated", **data)
+        for event in [first, second]:
+            EventRSVP.objects.create(event=event, user=reader, status="going")
+            EventRSVP.objects.create(event=event, user=other, status="going")
+        EventRSVP.objects.create(event=unrelated, user=other, status="going")
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.force_login(reader)
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "1 new people going to your events")
+        self.client.get(reverse("event_detail", args=[first.pk]))
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.get(reverse("events"))
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.force_login(other)
+        # Re-saving Going must not create another notification.
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "going"})
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "interested"})
+        self.assertEqual(new_going_people_count(reader), 0)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "going"})
+        self.assertEqual(new_going_people_count(reader), 1)
+        self.client.force_login(reader)
+        self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "not_going"})
+        reader.refresh_from_db()
+        self.assertEqual(new_going_people_count(reader), 0)
+
+
+class FeedDiscoveryTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from .models import Event, Post
+
+        for name in ("get_dining_updates", "get_routes"):
+            patcher = patch(f"social.views.{name}", return_value=[])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.user = get_user_model().objects.create_user(username="feed_student", email="feed@bc.edu")
+        complete_profile(self.user)
+        self.client.force_login(self.user)
+        self.event = Event.objects.create(
+            organizer=self.user, title="Career meetup", description="Meet alumni #EagleCareers",
+            location="Gasson Hall", starts_at=timezone.now() + timedelta(days=1),
+            category="professional", tags=["Tech"],
+        )
+        self.post = Post.objects.create(
+            author=self.user, body="Join us #GoEagles #GOEAGLES", tags=["Music"], event=self.event,
+        )
+        self.other = Post.objects.create(author=self.user, body="Lunch #GoEaglesExtra", tags=["Food"])
+
+    def items(self, **params):
+        return list(self.client.get(reverse("home"), params).context["posts"])
+
+    def test_search_posts_events_and_attached_event_information(self):
+        self.assertEqual(set(self.items(q="career")), {self.post, self.event})
+        self.assertEqual(self.items(q="lunch"), [self.other])
+        self.assertEqual(set(self.items(q="gasson tech")), {self.post, self.event})
+        self.assertEqual(self.items(q="no match"), [])
+        self.assertEqual(self.items(q="feed_student"), [])
+        self.assertEqual(set(self.items(q="  CAREER  ")), {self.post, self.event})
+
+    def test_exact_hashtags_interest_category_and_combined_filters(self):
+        self.assertEqual(self.post.hashtags, ["goeagles"])
+        self.assertEqual(self.items(tag="#GOEAGLES"), [self.post])
+        self.assertEqual(self.items(q="#GoEagles"), [self.post])
+        self.assertEqual(set(self.items(tag="Tech")), {self.post, self.event})
+        self.assertEqual(self.items(tag="Music"), [self.post])
+        self.assertEqual(set(self.items(category="professional")), {self.post, self.event})
+        self.assertEqual(self.items(category="social"), [])
+        self.assertEqual(self.items(q="alumni", tag="Music", category="professional"), [self.post])
+        self.assertEqual(self.items(q="alumni", tag="Food"), [])
+        response = self.client.get(reverse("home"), {"q": "absent"})
+        self.assertContains(response, "No matching posts or events")
+        self.assertContains(self.client.get(reverse("home")), '?tag=%23goeagles')
+
+    def test_composer_saves_event_and_interests_and_validates_choices(self):
+        from .models import Post
+        response = self.client.post(reverse("create_post"), {
+            "body": "Hello #campus", "event": self.event.pk, "tags": ["Tech", "Music"],
+        })
+        self.assertRedirects(response, reverse("home"))
+        post = Post.objects.get(body="Hello #campus")
+        self.assertEqual(post.event, self.event)
+        self.assertEqual(post.tags, ["Tech", "Music"])
+        response = self.client.post(reverse("create_post"), {"body": "Bad tags", "tags": ["Unknown"]})
+        self.assertIn("tags", response.context["post_form"].errors)
+        response = self.client.post(reverse("create_post"), {"body": "Bad event", "event": 999999})
+        self.assertIn("event", response.context["post_form"].errors)
+        self.client.post(reverse("create_post"), {"event": self.event.pk})
+        self.assertTrue(Post.objects.filter(body="", event=self.event).exists())
+        self.event.delete()
+        post.refresh_from_db()
+        self.assertIsNone(post.event)
+
+    def test_event_category_validation_and_pagination_preserves_filters(self):
+        from .forms import EventForm
+        from .models import Post
+        data = {
+            "title": "Social night", "description": "Welcome #campus", "location": "Stokes Lawn",
+            "starts_at": timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M"),
+            "category": "social",
+        }
+        form = EventForm(data)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["category"], "social")
+        self.assertFalse(EventForm(data | {"category": "invalid"}).is_valid())
+        for index in range(22):
+            Post.objects.create(author=self.user, body=f"Career {index} #pagination", tags=["Tech"], event=self.event)
+        response = self.client.get(reverse("home"), {
+            "q": "Career", "tag": "Tech", "category": "professional", "feed_page": 1,
+        })
+        self.assertContains(response, "q=Career&amp;tag=Tech&amp;category=professional&amp;feed_page=2")
+        self.assertEqual(len(response.context["posts"]), 20)
+        self.assertTrue(self.items(q="Career", tag="Tech", category="professional", feed_page=2))

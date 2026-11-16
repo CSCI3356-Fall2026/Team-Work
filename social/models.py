@@ -4,8 +4,11 @@ from uuid import uuid4
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
+from django.db.models import F, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+
+from .tags import extract_hashtags
 
 
 def post_image_path(instance, filename):
@@ -13,16 +16,76 @@ def post_image_path(instance, filename):
     return f"posts/{instance.post_id}/{uuid4().hex}.{extension}"
 
 
+def profile_photo_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"profiles/{instance.user_id}/{uuid4().hex}.{extension}"
+
+
+def profile_banner_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"profiles/{instance.user_id}/banners/{uuid4().hex}.{extension}"
+
+
 class Profile(models.Model):
+    MAJORS = [
+        "Accounting", "Applied Psychology and Human Development", "Art History",
+        "Biochemistry", "Biology", "Business Analytics", "Chemistry", "Classical Studies",
+        "Communication", "Computer Science", "Economics", "Elementary Education",
+        "English", "Environmental Geoscience", "Environmental Studies", "Film Studies",
+        "Finance", "Geological Sciences", "History", "Human-Centered Engineering",
+        "International Studies", "Linguistics", "Management and Leadership", "Marketing",
+        "Mathematics", "Music", "Neuroscience", "Nursing", "Operations Management",
+        "Philosophy", "Physics", "Political Science", "Psychology", "Romance Languages",
+        "Secondary Education", "Sociology", "Studio Art", "Theatre", "Theology", "Undeclared",
+    ]
+    INTERESTS = [
+        "Athletics", "Intramurals", "Fitness", "Outdoors", "Music", "Arts", "Film",
+        "Gaming", "Tech", "Research", "Entrepreneurship", "Finance", "Politics",
+        "Volunteering", "Faith and Service", "Food", "Travel", "Study Groups",
+    ]
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="profile",
     )
+    # Filled from Google on every sign-in; an uploaded photo takes priority.
     picture_url = models.URLField(max_length=1000, blank=True)
+    photo = models.ImageField(upload_to=profile_photo_path, blank=True)
+    banner = models.ImageField(upload_to=profile_banner_path, blank=True)
+    class_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    major = models.CharField(max_length=100, blank=True)
+    second_major = models.CharField(max_length=100, blank=True)
+    interests = models.JSONField(default=list, blank=True)
+    bio = models.TextField(max_length=300, blank=True)
+    # Unsaved form input, kept so an interrupted session can resume.
+    draft = models.JSONField(default=dict, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    events_seen_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_complete(self):
+        return self.completed_at is not None and bool(self.class_year and self.major)
+
+    @property
+    def avatar_url(self):
+        return self.photo.url if self.photo else self.picture_url
+
+    @property
+    def majors(self):
+        return [major for major in (self.major, self.second_major) if major]
 
     def __str__(self):
         return f"Profile for {self.user}"
+
+
+@receiver(post_delete, sender=Profile)
+def delete_profile_photo(sender, instance, using, **kwargs):
+    for image in (instance.photo, instance.banner):
+        if image.name:
+            transaction.on_commit(
+                partial(image.storage.delete, image.name), using=using
+            )
 
 
 class Post(models.Model):
@@ -32,7 +95,15 @@ class Post(models.Model):
         related_name="posts",
     )
     body = models.TextField(max_length=3000, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    event = models.ForeignKey(
+        "Event", on_delete=models.SET_NULL, null=True, blank=True, related_name="posts"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def hashtags(self):
+        return extract_hashtags(self.body)
 
     class Meta:
         ordering = ["-created_at", "-pk"]
@@ -184,6 +255,7 @@ class ConversationMember(models.Model):
         related_name="conversation_memberships",
     )
     joined_at = models.DateTimeField(auto_now_add=True)
+    last_read_message_id = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         constraints = [
@@ -216,3 +288,99 @@ class Message(models.Model):
 
     def __str__(self):
         return f"Message from {self.sender} in {self.conversation}"
+
+
+class Connection(models.Model):
+    """A friend request; it becomes a connection once the recipient accepts it."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+
+    from_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="sent_connections",
+    )
+    to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="received_connections",
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(fields=["from_user", "to_user"], name="unique_connection_request"),
+            models.CheckConstraint(condition=~Q(from_user=F("to_user")), name="no_self_connection"),
+        ]
+
+    @classmethod
+    def between(cls, user, other):
+        """The request between two students in either direction, if any."""
+        return cls.objects.filter(
+            Q(from_user=user, to_user=other) | Q(from_user=other, to_user=user)
+        ).first()
+
+    @classmethod
+    def connected_user_ids(cls, user):
+        pairs = cls.objects.filter(
+            Q(from_user=user) | Q(to_user=user), status=cls.Status.ACCEPTED
+        ).values_list("from_user_id", "to_user_id")
+        return {from_id if to_id == user.pk else to_id for from_id, to_id in pairs}
+
+    def other_user(self, user):
+        return self.to_user if self.from_user_id == user.pk else self.from_user
+
+    def __str__(self):
+        return f"{self.from_user} → {self.to_user} ({self.status})"
+
+
+class Event(models.Model):
+    class Category(models.TextChoices):
+        SOCIAL = "social", "Social event"
+        CLUB = "club", "Club event"
+        PROFESSIONAL = "professional", "Professional event"
+        ACADEMIC = "academic", "Academic event"
+        ATHLETICS = "athletics", "Athletics event"
+        SERVICE = "service", "Service event"
+        OTHER = "other", "Other event"
+
+    category = models.CharField(max_length=20, choices=Category.choices, blank=True)
+
+    organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="events")
+    title = models.CharField(max_length=150)
+    starts_at = models.DateTimeField()
+    location = models.CharField(max_length=200)
+    description = models.TextField(max_length=2000)
+    tags = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["starts_at", "pk"]
+
+    @property
+    def hashtags(self):
+        return extract_hashtags(f"{self.title} {self.description}")
+
+    def __str__(self):
+        return self.title
+
+
+class EventRSVP(models.Model):
+    class Status(models.TextChoices):
+        GOING = "going", "Going"
+        INTERESTED = "interested", "Interested"
+        NOT_GOING = "not_going", "Not going"
+
+    event = models.ForeignKey(Event, on_delete=models.CASCADE, related_name="rsvps")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="event_rsvps")
+    status = models.CharField(max_length=12, choices=Status.choices)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_event_rsvp")]

@@ -1,0 +1,71 @@
+<form class="p-form" method="post" enctype="multipart/form-data">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+
+  {% if has_draft %}
+    <p class="p-draft-note" role="status">We restored the draft you saved earlier. Review it and finish when you're ready.</p>
+  {% endif %}
+
+  <fieldset class="p-section">
+    <legend>Academics <span class="p-required">Required</span></legend>
+    <div class="p-grid">
+      {% for field in form %}
+        {% if field.name == "class_year" or field.name == "major" or field.name == "second_major" %}
+          <div class="m-field">
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <p class="m-muted">Second major is optional. You can change these later from your profile.</p>
+  </fieldset>
+
+  <fieldset class="p-section">
+    <legend>About you <span class="p-optional">Optional</span></legend>
+
+    <div class="m-field">
+      <span class="p-label">{{ form.interests.label }}</span>
+      <div class="p-chips">{{ form.interests }}</div>
+      <small class="m-muted">{{ form.interests.help_text }}</small>
+      {{ form.interests.errors }}
+    </div>
+
+    <div class="m-field">
+      {{ form.bio.label_tag }}
+      {{ form.bio }}
+      <small class="m-muted">{{ form.bio.help_text }}</small>
+      {{ form.bio.errors }}
+    </div>
+
+    <div class="m-field">
+      {{ form.photo.label_tag }}
+      <div class="p-photo-row">
+        {% if profile.avatar_url %}
+          <img class="h-avatar p-avatar-preview" src="{{ profile.avatar_url }}" alt="Your current profile photo" referrerpolicy="no-referrer">
+        {% else %}
+          <span class="h-avatar p-avatar-preview" aria-hidden="true">{{ user_initials }}</span>
+        {% endif %}
+        <div class="p-photo-input">
+          {{ form.photo }}
+          {% if form.remove_photo %}
+            <label class="p-check">{{ form.remove_photo }} {{ form.remove_photo.label }}</label>
+          {% endif %}
+        </div>
+      </div>
+      <small class="m-muted">{{ form.photo.help_text }}</small>
+      {{ form.photo.errors }}
+    </div>
+  </fieldset>
+
+  {% if form.errors and form.photo.value %}
+    <p class="m-muted" role="alert">If you selected a new photo, select it again before submitting.</p>
+  {% endif %}
+
+  <div class="m-actions p-actions">
+    <button class="m-button" type="submit">{% if onboarding %}Finish and enter the Heights{% else %}Save changes{% endif %}</button>
+    <button class="m-button m-button-light" type="submit" name="save_draft" formnovalidate>Save draft</button>
+    {% if not onboarding %}<a class="p-cancel" href="{% url 'profile' %}">Cancel</a>{% endif %}
+  </div>
+</form>

@@ -1,0 +1,45 @@
+{% extends "social/events_base.html" %}
+{% load static %}
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/vendor/maplibre/maplibre-gl.css' %}">
+{% endblock %}
+{% block app_content %}
+<div class="m-toolbar">
+  <div><h2>Make plans on the Heights</h2><p class="m-muted">Find campus events, make your own, and let your friends know you're going.</p></div>
+  <a class="m-button" href="{% url 'event_create' %}">+ Create event</a>
+</div>
+<nav class="m-categories" aria-label="Event filters">
+  <a href="?scope=suggested&amp;q={{ query|urlencode }}" {% if scope == 'suggested' %}aria-current="page"{% endif %}>Suggested for you</a>
+  <a href="?scope=upcoming&amp;q={{ query|urlencode }}" {% if scope == 'upcoming' %}aria-current="page"{% endif %}>Upcoming</a>
+  <a href="?scope=mine&amp;q={{ query|urlencode }}" {% if scope == 'mine' %}aria-current="page"{% endif %}>My events</a>
+  <a href="?scope=rsvped&amp;q={{ query|urlencode }}" {% if scope == 'rsvped' %}aria-current="page"{% endif %}>Going &amp; interested</a>
+  <a href="?scope=past&amp;q={{ query|urlencode }}" {% if scope == 'past' %}aria-current="page"{% endif %}>Past events</a>
+</nav>
+{% if scope == 'suggested' %}
+  <p class="m-muted">{% if interests %}Upcoming events matching your interests: {{ interests|join:", " }}.{% else %}Add interests to your profile to get event suggestions.{% endif %} <a href="{% url 'profile_edit' %}">Edit interests</a></p>
+{% endif %}
+<form class="m-search e-search" method="get">
+  <input type="hidden" name="scope" value="{{ scope }}">
+  <label class="h-visually-hidden" for="event-search">Search events</label>
+  <input id="event-search" type="search" name="q" value="{{ query }}" placeholder="Search by title, location, or description">
+  <button class="m-button" type="submit">Search</button>
+</form>
+<section class="h-card e-map-panel" aria-label="Campus map">
+  <div id="campus-map" class="e-map" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
+  <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
+  <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
+</section>
+<p class="m-result-count">{{ events.paginator.count }} event{{ events.paginator.count|pluralize }} · All times are Boston time.</p>
+<div class="m-grid">
+  {% for event in events %}{% include "social/includes/event_card.html" %}
+  {% empty %}<section class="h-card m-empty"><h2>{% if scope == "suggested" %}No matching events yet{% else %}No events here yet{% endif %}</h2><p>{% if scope == "suggested" %}Try Upcoming to browse all events, or update your profile interests.{% else %}Try another filter or search, or bring people together with a new event.{% endif %}</p><a class="m-button" href="{% url 'event_create' %}">Create an event</a></section>{% endfor %}
+</div>
+{% if events.has_other_pages %}<nav class="h-feed-pagination" aria-label="Event pages">
+  {% if events.has_previous %}<a href="?scope={{ scope }}&amp;q={{ query|urlencode }}&amp;p={{ events.previous_page_number }}">Previous</a>{% endif %}
+  <span>Page {{ events.number }} of {{ events.paginator.num_pages }}</span>
+  {% if events.has_next %}<a href="?scope={{ scope }}&amp;q={{ query|urlencode }}&amp;p={{ events.next_page_number }}">Next</a>{% endif %}
+</nav>{% endif %}
+{{ map_events|json_script:"campus-map-events" }}
+<script type="module" src="{% static 'social/js/events-map.js' %}"></script>
+{% endblock %}

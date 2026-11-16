@@ -396,3 +396,5 @@ a.h-thread-listing-card:hover {
   color: var(--h-muted);
   font-size: 12px;
 }
+
+.h-unread-badge { display: inline-block; padding: 4px 8px; border-radius: 999px; background: var(--maroon); color: white; font-size: 12px; margin-bottom: 6px; }

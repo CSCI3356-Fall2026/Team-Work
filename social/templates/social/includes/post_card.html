@@ -1,9 +1,9 @@
 <article class="h-card h-post" id="post-{{ post.pk }}">
   <header class="h-post-header">
-    {% if post.author.profile.picture_url %}
+    {% if post.author.profile.avatar_url %}
       <img
         class="h-avatar h-post-avatar"
-        src="{{ post.author.profile.picture_url }}"
+        src="{{ post.author.profile.avatar_url }}"
         alt=""
         loading="lazy"
         referrerpolicy="no-referrer"
@@ -15,10 +15,10 @@
     {% endif %}
 
     <div class="h-post-author">
-      <h2>{{ post.author_name }}</h2>
+      <h2><a href="{% if post.author_id == user.pk %}{% url 'profile' %}{% else %}{% url 'person_profile' post.author_id %}{% endif %}">{{ post.author_name }}</a></h2>
 
       <p>
-        BC Student
+        {% if post.author.profile.class_year %}Class of {{ post.author.profile.class_year }}{% else %}BC Student{% endif %}
         <span aria-hidden="true"> · </span>
         {{ post.created_at|timesince }} ago
       </p>
@@ -52,6 +52,15 @@
     <div class="h-post-body">
       {{ post.body|linebreaksbr }}
     </div>
+  {% endif %}
+
+  {% include "social/includes/feed_tags.html" with item=post %}
+  {% if post.event %}
+    <section class="h-attached-event" aria-label="Tagged campus event">
+      <strong><a href="{% url 'event_detail' post.event.pk %}">{{ post.event.title }}</a></strong>
+      <p>{{ post.event.starts_at|date:"D, M j · g:i A" }} · {{ post.event.location }}</p>
+      {% include "social/includes/event_tags.html" with event=post.event %}
+    </section>
   {% endif %}
 
   {% if post.images.all %}

@@ -546,6 +546,15 @@ img.h-avatar {
   overflow-wrap: anywhere;
 }
 
+.h-post-author h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.h-post-author h2 a:hover {
+  color: var(--maroon);
+}
+
 .h-post-author p {
   margin: 0;
   color: var(--h-muted);
@@ -951,6 +960,199 @@ img.h-avatar {
 }
 
 
+/* =========================================
+   EAGLE NET - CAMPUS DINING
+   ========================================= */
+
+.h-dining-details {
+  margin-top: 16px;
+}
+
+/* Collapsible header */
+.h-dining-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: #282323;
+}
+
+.h-dining-summary::marker {
+  content: "";
+}
+
+.h-dining-summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-dining-heading,
+.h-dining-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.h-dining-meta {
+  flex-shrink: 0;
+}
+
+.h-dining-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: #766e69;
+}
+
+.h-dining-chevron {
+  font-size: 17px;
+  transition: transform 0.2s ease;
+}
+
+.h-dining-details[open] .h-dining-chevron {
+  transform: rotate(180deg);
+}
+
+/* Dining list */
+.h-dining-list {
+  margin-top: 12px;
+}
+
+.h-dining-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid #e8dfd7;
+}
+
+.h-dining-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.h-dining-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #282323;
+  line-height: 1.4;
+}
+
+.h-dining-time {
+  font-size: 11px;
+  color: #766e69;
+}
+
+/* Open/closed badges */
+.h-dining-status {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: #eeeae7;
+  color: #766e69;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.h-dining-status.is-open {
+  background: #e5f2e9;
+  color: #287445;
+}
+
+/* Official dining link */
+.h-dining-link {
+  display: block;
+  margin-top: 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #861f30;
+  text-align: left;
+  text-decoration: none;
+}
+
+.h-dining-link:hover {
+  text-decoration: underline;
+}
+
+.h-dining-empty {
+  font-size: 12px;
+  color: #766e69;
+}
+
+/* Shuttle and campus notices */
+.h-campus-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #e8dfd7;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #766e69;
+}
+
+
+
+/* Other dining locations dropdown */
+
+.h-other-dining {
+  margin-top: 12px;
+}
+
+.h-other-dining-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  color: #861f30;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.h-other-dining-summary::marker {
+  content: "";
+}
+
+.h-other-dining-summary::-webkit-details-marker {
+  display: none;
+}
+
+.h-other-dining-summary:hover {
+  color: #571520;
+}
+
+.h-other-dining[open] .h-dining-chevron {
+  transform: rotate(180deg);
+}
+
+.h-other-dining .h-dining-list {
+  margin-top: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 5px;
+}
+
+.h-other-dining .h-dining-row:last-child {
+  border-bottom: none;
+}
+
+.h-dining-status.is-unknown {
+  background: #f5efe2;
+  color: #92733a;
+}
+
+
 /* =========================================================
    Other tabs
    ========================================================= */
@@ -1120,4 +1322,238 @@ img.h-avatar {
   .h-section-placeholder h2 {
     font-size: 26px;
   }
+}
+.h-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--maroon); color: #fff; font-size: 10px; font-weight: 700; text-align: center; }
+
+.h-campus-map { min-width: 0; overflow: hidden; }
+.h-campus-map-view { width: 100%; height: 280px; border-radius: inherit; background: #ede9e2; }
+.h-campus-map-view:focus-within { outline: 2px solid var(--maroon); outline-offset: -2px; }
+
+.maplibregl-popup-content a.h-map-event-link {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--maroon);
+  border-radius: 8px;
+  background: #faf2f3;
+  color: var(--maroon);
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.maplibregl-popup-content a.h-map-event-link:hover { background: #f0dfe3; }
+.maplibregl-popup-content a.h-map-event-link:focus-visible { outline: 3px solid var(--maroon); outline-offset: 2px; }
+.h-map-event-link small { color: #51433e; line-height: 1.5; }
+.h-map-event-action { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+.h-map-event-description { color: #51433e; white-space: pre-wrap; max-height: 130px; overflow-y: auto; line-height: 1.5; }
+.h-map-carousel-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.h-map-carousel-controls button { border: 1px solid var(--maroon); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--maroon); font: inherit; font-weight: 600; cursor: pointer; }
+.h-map-carousel-controls button:hover { background: #faf2f3; }
+.h-map-carousel-controls button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+
+/* =====================================
+   BC SHUTTLE TRACKER
+   ===================================== */
+
+.h-shuttle-widget {
+    margin-top: 20px;
+    padding-top: 18px;
+    border-top: 1px solid #e8dfd7;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.h-shuttle-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+    color: #571520;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.h-shuttle-controls {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+}
+
+.h-shuttle-controls label {
+    display: block;
+    margin-top: 6px;
+    color: #766e69;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.h-shuttle-controls select {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 11px 12px;
+    border: 1px solid #e8dfd7;
+    border-radius: 8px;
+    background-color: #fff;
+    color: #282323;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.h-shuttle-controls select:focus {
+    outline: 2px solid #d9ba70;
+    outline-offset: 2px;
+}
+
+.h-shuttle-button {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 10px;
+    padding: 11px 14px;
+    border: none;
+    border-radius: 8px;
+    background-color: #861f30;
+    color: #fff;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.h-shuttle-button:hover {
+    background-color: #571520;
+}
+
+.h-shuttle-status {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin: 16px 0 12px;
+    color: #766e69;
+    font-size: 12px;
+}
+
+.h-shuttle-status span:last-child {
+    color: #571520;
+    font-weight: 700;
+}
+
+.h-shuttle-arrival {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px;
+    border: 1px solid #e8dfd7;
+    border-radius: 10px;
+    background-color: #f8f6f2;
+}
+
+.h-shuttle-arrival-caption {
+    color: #766e69;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.h-shuttle-arrival strong {
+    color: #861f30;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.h-shuttle-arrival-detail {
+    color: #766e69;
+    font-size: 12px;
+}
+
+.h-shuttle-upcoming {
+    margin: 12px 0;
+}
+
+.h-shuttle-upcoming-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 2px;
+    border-bottom: 1px solid #e8dfd7;
+    font-size: 12px;
+}
+
+.h-shuttle-upcoming-row span {
+    color: #766e69;
+}
+
+.h-shuttle-upcoming-row strong {
+    color: #571520;
+    font-weight: 700;
+}
+
+.h-shuttle-widget .h-dining-link {
+    display: inline-block;
+    margin-top: 12px;
+}
+
+/* Feed discovery and composer tags. */
+.h-search button {
+  border: 0;
+  background: transparent;
+  color: var(--h-maroon, #8a2432);
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.h-feed-filters { padding: 20px; }
+.h-feed-filters form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.h-feed-fields { display: grid; gap: 6px; min-width: 0; }
+.h-feed-fields[hidden] { display: none; }
+.h-feed-fields input,
+.h-feed-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--h-border, #e8e1db);
+  border-radius: 8px;
+  background: white;
+  color: var(--h-text);
+  font: inherit;
+}
+.h-composer .h-feed-fields { margin-top: 12px; }
+.h-composer-tools { flex-wrap: wrap; }
+.h-interest-picker { margin-top: 12px; }
+.h-interest-picker summary { cursor: pointer; }
+.h-interest-picker fieldset { margin: 10px 0; padding: 0; border: 0; }
+.h-interest-picker fieldset > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.h-interest-picker label { display: flex; align-items: center; gap: 6px; }
+.h-interest-picker input { width: auto; }
+.h-feed-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.h-feed-tags a,
+.h-category-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: #f7eef0;
+  color: var(--h-maroon, #8a2432);
+  font-size: 13px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.h-feed-tags a:hover,
+.h-category-tag:hover { text-decoration: underline; }
+.h-attached-event { margin: 14px 0; padding: 14px; border: 1px solid var(--h-border, #e8e1db); border-radius: 10px; }
+
+@media (max-width: 760px) {
+  .h-topbar { flex-wrap: wrap; gap: 12px; }
+  .h-header-actions { width: 100%; }
+  .h-search { display: flex; flex: 1; width: auto; }
+  .h-feed-filters .h-feed-fields { width: 100%; }
 }

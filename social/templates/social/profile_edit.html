@@ -1,0 +1,20 @@
+{% extends "social/app_base.html" %}
+{% load static %}
+
+{% block title %}Edit profile{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/css/marketplace.css' %}">
+  <link rel="stylesheet" href="{% static 'social/css/profile.css' %}">
+{% endblock %}
+
+{% block app_content %}
+<a class="m-back" href="{% url 'profile' %}">← Back to profile</a>
+<section class="h-card m-form-card">
+  <p class="h-eyebrow">Profile</p>
+  <h2>Edit your profile</h2>
+  <p class="m-muted">Your name, email, and Google photo come from your BC account.</p>
+  {% include "social/includes/profile_form.html" %}
+</section>
+{% endblock %}
