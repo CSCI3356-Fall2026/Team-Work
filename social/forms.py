@@ -2,6 +2,7 @@ from django import forms
 from django.utils import timezone
 
 from .models import Event, Listing, Profile
+from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
 #for creating posts on main page
 #Posts currently don't have a size limit, this should be changed later in development
 #Future features to implement:
@@ -199,6 +200,18 @@ class ProfileForm(forms.ModelForm):
 
 
 class EventForm(forms.ModelForm):
+    location = forms.ChoiceField(
+        choices=[("", "Select a location")] + [(name, name) for name in EVENT_LOCATIONS],
+        help_text="Choose the meeting point that will appear on the campus map.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        location = self.initial.get("location")
+        if location in LOCATION_ALIASES:
+            self.initial["location"] = LOCATION_ALIASES[location]
+
+
     tags = forms.MultipleChoiceField(
         choices=[(interest, interest) for interest in Profile.INTERESTS],
         widget=forms.CheckboxSelectMultiple,

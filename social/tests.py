@@ -605,6 +605,28 @@ class EventTests(TestCase):
         self.event.refresh_from_db()
         self.data["starts_at"] = timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M")
 
+    def test_location_dropdown_rejects_unlisted_locations(self):
+        response = self.client.get(reverse("event_create"))
+        self.assertContains(response, '<select name="location"', html=False)
+        response = self.client.post(reverse("event_create"), self.data | {"location": "Unlisted place"})
+        self.assertIn("location", response.context["form"].errors)
+
+    def test_map_points_follow_event_locations_and_filters(self):
+        from .locations import EVENT_LOCATIONS
+        response = self.client.get(reverse("events"), {"scope": "upcoming"})
+        point = response.context["map_events"][0]
+        self.assertEqual(point["description"], self.event.description)
+        self.assertEqual(point["coordinates"], EVENT_LOCATIONS["Stokes Lawn"])
+        self.assertEqual(point["url"], reverse("event_detail", args=[self.event.pk]))
+        self.assertContains(response, 'id="campus-map-events"')
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
+        filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})
+        self.assertEqual(filtered.context["map_events"], [])
+        self.client.post(reverse("event_edit", args=[self.event.pk]), self.data | {"location": "Cleveland Circle"})
+        updated = self.client.get(reverse("events"), {"scope": "upcoming"})
+        self.assertEqual(updated.context["map_events"][0]["coordinates"], EVENT_LOCATIONS["Cleveland Circle"])
+
     def test_create_read_update_delete_and_feed(self):
         from .models import Event, EventRSVP
         response = self.client.post(reverse("event_create"), self.data | {"title": "Study night"})
@@ -734,7 +756,7 @@ class SuggestedEventTests(TestCase):
         self.assertContains(response, "Add interests to your profile")
 
     def test_tag_choices_save_edit_clear_and_reject_unknown_values(self):
-        data = {"title": "Tagged event", "starts_at": timezone.localtime(self.data["starts_at"]).strftime("%Y-%m-%dT%H:%M"), "location": "Library", "description": "Campus meetup", "tags": ["Tech", "Food"]}
+        data = {"title": "Tagged event", "starts_at": timezone.localtime(self.data["starts_at"]).strftime("%Y-%m-%dT%H:%M"), "location": "O'Neill Library", "description": "Campus meetup", "tags": ["Tech", "Food"]}
         self.client.post(reverse("event_create"), data)
         event = self.Event.objects.get()
         self.assertEqual(event.tags, ["Tech", "Food"])
