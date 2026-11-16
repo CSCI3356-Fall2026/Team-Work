@@ -1,4 +1,4 @@
-
+from .dining import get_dining_updates
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -136,6 +136,7 @@ def page(request, page, post_form=None):
 
         context["posts"] = feed_page
         context["post_form"] = post_form if post_form is not None else PostForm()
+        context["dining_updates"] = get_dining_updates()
     return render(request, "social/home.html", context)
 @login_required
 @require_POST

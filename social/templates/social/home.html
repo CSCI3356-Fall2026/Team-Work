@@ -132,9 +132,54 @@
           <h2>Eagle Net Updates</h2>
 
           <ul class="h-update-list">
-            <li>
-              <span class="h-update-icon" aria-hidden="true">⌖</span>
-              <span>Campus dining updates will appear here.</span>
+            <li>    
+              <aside class="h-right-column" aria-label="Campus highlights">
+                <section class="h-card h-widget">
+                  <h2>Eagle Net Updates</h2>
+
+                  <ul class="h-update-list">
+
+                    {% for dining in dining_updates %}
+                      <li>
+                        <span class="h-update-icon" aria-hidden="true">
+                          🍽
+                        </span>
+
+                        <span>
+                          <strong>{{ dining.name }}</strong>
+
+                          {% if dining.open %}
+                            <span style="color: green;">● Open</span>
+                          {% else %}
+                            <span style="color: #888;">
+                              ● {{ dining.status }}
+                            </span>
+                          {% endif %}
+
+                          <small style="display: block;">
+                            {{ dining.session }} · {{ dining.hours }}
+                          </small>
+                        </span>
+                      </li>
+                    {% empty %}
+                      <li>
+                        <span class="h-update-icon" aria-hidden="true">⌖</span>
+                        <span>Dining hours are currently unavailable.</span>
+                      </li>
+                    {% endfor %}
+                  </ul>
+
+                  <a
+                    href="https://www.bc.edu/bc-web/offices/aux-services/sites/dining/locations/whats-open.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View all BC dining hours
+                  </a>
+
+                </section>
+              </aside>
+
             </li>
 
             <li>
