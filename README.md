@@ -19,6 +19,76 @@ python manage.py runserver
 
 Visit http://127.0.0.1:8000/. No build step is needed. In Django, `social/templates/social/` contains HTML templates, `social/static/social/css/` contains CSS, and `social/static/social/img/` contains the campus photo. `social/urls.py` maps each route to `social/views.py`. `base.html` owns shared document markup and `landing.html` is the landing page.
 
+## Architecture
+
+The Heights is a single server-rendered Django project. It has no separate frontend build and no JavaScript framework. Each request goes from Django's URL router to a function-based view, which reads or writes models through the ORM and renders an HTML template.
+
+```text
+Browser ──► campusconnect/urls.py ──► social/urls.py ──► social/views.py ──► templates/social/*.html
+                                                              │    ▲
+                                                 social/oauth.py   social/forms.py
+                                                              ▼
+                                                     social/models.py ──► SQLite (db.sqlite3)
+                                                                       └► MEDIA_ROOT (uploaded photos)
+```
+
+### Project layout
+
+| Path | Role |
+| --- | --- |
+| `campusconnect/` | Project configuration: `settings.py` (installed apps, SQLite database, media paths, `LOGIN_URL`), the root `urls.py`, and the ASGI/WSGI entry points. The root URLconf mounts the admin at `/admin/`, delegates everything else to `social.urls`, and serves `/media/` only when `DEBUG=True`. |
+| `social/` | The one Django app, which holds all features. |
+| `social/urls.py` | Maps every route to a view. Placeholder pages (connections, communities, events, profile) and Home share one generic `page` view. |
+| `social/views.py` | Function-based views for the feed, marketplace, and messaging. All campus views use `@login_required`. Views that change data use `@require_POST` or `@require_http_methods`, and multi-step writes run inside `transaction.atomic`. |
+| `social/oauth.py` | Google OAuth sign-in, the callback, and sign-out. `views.py` re-exports these views, so `urls.py` references them all through `views`. |
+| `social/forms.py` | `PostForm` (supports uploading multiple images), `CommentForm`, and the `ListingForm` ModelForm, including the image type, size, and dimension checks. |
+| `social/models.py` | The data model (see below). |
+| `social/templates/social/` | Django templates arranged in an inheritance chain (see below). |
+| `social/static/social/` | Plain CSS split by feature (`styles.css`, `feed.css`, `marketplace.css`, `messages.css`) plus static images. |
+| `social/tests.py` | Tests for authentication (with Google mocked), the feed, the marketplace, and messaging. Run them with `python manage.py test social`. |
+
+### Authentication
+
+Users authenticate only through Google OAuth; the project has no username/password login. `google_login` creates a one-time `state`, a nonce, and a PKCE verifier, stores them in the session, and redirects to Google. `google_callback` exchanges the authorization code, verifies the ID token, and enforces the `@bc.edu` and `hd=bc.edu` rules. It then gets or creates a Django `User` keyed on Google's subject ID, updates the user's `Profile` picture, and starts a standard Django session. After that, Django's built-in auth middleware and `@login_required` (which redirects to `LOGIN_URL = "landing"`) protect every campus page. The **Configure Google OAuth** section below covers setup and the security details.
+
+### Data model
+
+All models use Django's built-in `User` (`settings.AUTH_USER_MODEL`).
+
+```text
+User ─1:1─ Profile                 (Google profile picture URL)
+User ─1:N─ Post ─1:N─ PostImage    (feed posts with optional photos)
+           Post ─1:N─ Comment ─N:1─ User
+User ─1:N─ Listing                 (marketplace items; seller = User)
+Listing ─1:N─ Conversation         (optional link; SET_NULL so threads survive deletion)
+Conversation ─1:N─ ConversationMember ─N:1─ User
+Conversation ─1:N─ Message ─N:1─ User (sender)
+```
+
+- **Feed:** `Post`, `PostImage`, and `Comment` back the Home page.
+- **Marketplace:** `Listing` stores the title, price, category, description, photo, seller, and sold status. Only the seller can edit it, mark it sold, or delete it.
+- **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
+
+### Templates
+
+```text
+base.html                    shared <html>/<head> document shell
+├── landing.html             public sign-in page
+└── app_base.html            signed-in layout: sidebar navigation + content area
+    ├── home.html            feed (uses includes/post_card.html)
+    ├── messages.html, conversation.html, new_conversation.html
+    └── marketplace_base.html   marketplace header, search, and category filters
+        ├── marketplace.html, listing_detail.html, listing_form.html
+```
+
+The view helper `app_context` supplies each signed-in page with its title, heading, and intro text, and marks the active sidebar item.
+
+### Storage
+
+- **Database:** SQLite at `db.sqlite3`. The schema lives in `social/migrations/`, so run `python manage.py migrate` after pulling.
+- **Uploaded media:** post images and listing photos are saved under `MEDIA_ROOT` (`media/`) and served at `/media/` only in development. When a listing's photo is replaced or the listing is deleted, the old file is removed after the database transaction commits, so a rolled-back write never deletes a photo that is still in use.
+- **Production:** move to a production database, persistent media storage, and environment-based settings (see **Next Django steps** and the deployment notes below).
+
 ## Next Django steps
 
 1. Configure Google OAuth as described below.
