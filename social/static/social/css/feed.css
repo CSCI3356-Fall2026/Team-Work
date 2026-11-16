@@ -1135,3 +1135,28 @@ img.h-avatar {
 .h-campus-map { min-width: 0; overflow: hidden; }
 .h-campus-map-view { width: 100%; height: 280px; border-radius: inherit; background: #ede9e2; }
 .h-campus-map-view:focus-within { outline: 2px solid var(--maroon); outline-offset: -2px; }
+
+.maplibregl-popup-content a.h-map-event-link {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--maroon);
+  border-radius: 8px;
+  background: #faf2f3;
+  color: var(--maroon);
+  text-decoration: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.maplibregl-popup-content a.h-map-event-link:hover { background: #f0dfe3; }
+.maplibregl-popup-content a.h-map-event-link:focus-visible { outline: 3px solid var(--maroon); outline-offset: 2px; }
+.h-map-event-link small { color: #51433e; line-height: 1.5; }
+.h-map-event-action { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+.h-map-event-description { color: #51433e; white-space: pre-wrap; max-height: 130px; overflow-y: auto; line-height: 1.5; }
+.h-map-carousel-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.h-map-carousel-controls button { border: 1px solid var(--maroon); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--maroon); font: inherit; font-weight: 600; cursor: pointer; }
+.h-map-carousel-controls button:hover { background: #faf2f3; }
+.h-map-carousel-controls button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }

@@ -107,7 +107,10 @@ tag in the inbox. Only conversation members can view or send messages.
 The events list includes a 3D Boston College campus map using MapLibre GL JS and
 [OpenFreeMap](https://openfreemap.org/quick_start/). No API key is required.
 The map needs an internet connection and a browser with WebGL support. Event
-locations are text only, so the map currently shows campus rather than event pins.
+locations come from the curated dropdown in `social/locations.py`. Markers group
+events at each location, with links to event details. The events map follows the
+selected filters; the home map shows upcoming events. Older unrecognized locations
+need to be updated through the event editor before they appear on a map.
 
 Browser assets are checked into Django static files. To refresh them after changing
 MapLibre (use Node.js 22 or newer):

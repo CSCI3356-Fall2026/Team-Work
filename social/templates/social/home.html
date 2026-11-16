@@ -172,7 +172,8 @@
         </section>
       </aside>
     </div>
-    <script type="module" src="{% static 'social/js/events-map.js' %}"></script>
+    {{ map_events|json_script:"campus-map-events" }}
+<script type="module" src="{% static 'social/js/events-map.js' %}"></script>
 
   {% else %}
     <section class="h-card h-section-placeholder">

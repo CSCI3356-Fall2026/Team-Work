@@ -8,6 +8,8 @@ from django.db.models import Count, F, Prefetch, Q
 from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
@@ -134,6 +136,7 @@ def page(request, page, post_form=None):
             request.GET.get("feed_page")
         )
 
+        context["map_events"] = event_map_data(event_queryset().filter(starts_at__gte=timezone.now()))
         context["posts"] = feed_page
         context["post_form"] = post_form if post_form is not None else PostForm()
     return render(request, "social/home.html", context)
@@ -802,6 +805,21 @@ def listing_message(request, listing_id):
     return redirect("message_conversation", conversation_id=conversation.pk)
 
 
+def event_map_data(events):
+    points = []
+    for event in events:
+        location = LOCATION_ALIASES.get(event.location, event.location)
+        coordinates = EVENT_LOCATIONS.get(location)
+        if coordinates:
+            points.append({
+                "title": event.title, "location": location, "description": event.description,
+                "coordinates": coordinates,
+                "starts_at": timezone.localtime(event.starts_at).strftime("%a, %b %d · %I:%M %p"),
+                "url": reverse("event_detail", args=[event.pk]),
+            })
+    return points
+
+
 # Events and RSVPs: all students can browse; only the organizer can manage an event.
 def event_queryset():
     return Event.objects.select_related("organizer").annotate(
@@ -837,6 +855,7 @@ def events(request):
         items = items.filter(match)
     if query:
         items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
+    context["map_events"] = event_map_data(items)
     context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
     return render(request, "social/events.html", context)
 

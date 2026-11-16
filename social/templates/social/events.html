@@ -25,6 +25,11 @@
   <input id="event-search" type="search" name="q" value="{{ query }}" placeholder="Search by title, location, or description">
   <button class="m-button" type="submit">Search</button>
 </form>
+<section class="h-card e-map-panel" aria-label="Campus map">
+  <div id="campus-map" class="e-map" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
+  <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
+  <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
+</section>
 <p class="m-result-count">{{ events.paginator.count }} event{{ events.paginator.count|pluralize }} · All times are Boston time.</p>
 <div class="m-grid">
   {% for event in events %}{% include "social/includes/event_card.html" %}
@@ -35,10 +40,6 @@
   <span>Page {{ events.number }} of {{ events.paginator.num_pages }}</span>
   {% if events.has_next %}<a href="?scope={{ scope }}&amp;q={{ query|urlencode }}&amp;p={{ events.next_page_number }}">Next</a>{% endif %}
 </nav>{% endif %}
-<section class="h-card e-map-panel" aria-label="Campus map">
-  <div id="campus-map" class="e-map" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
-  <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
-  <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
-</section>
+{{ map_events|json_script:"campus-map-events" }}
 <script type="module" src="{% static 'social/js/events-map.js' %}"></script>
 {% endblock %}

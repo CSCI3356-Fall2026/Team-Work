@@ -1,4 +1,4 @@
-import { Map, NavigationControl, setWorkerUrl } from '../vendor/maplibre/maplibre-gl.mjs';
+import { Map, Marker, Popup, NavigationControl, setWorkerUrl } from '../vendor/maplibre/maplibre-gl.mjs';
 
 setWorkerUrl(new URL('../vendor/maplibre/maplibre-gl-worker.mjs', import.meta.url).href);
 const status = document.getElementById('campus-map-status');
@@ -20,6 +20,69 @@ try {
   map.on('error', () => {
     status.textContent = 'Some map data could not load. Check your connection or reload the page.';
   });
+  // Group events at a shared meeting point so overlapping pins remain usable.
+  const groups = new globalThis.Map();
+  const events = JSON.parse(document.getElementById('campus-map-events')?.textContent || '[]');
+  for (const event of events) {
+    if (!groups.has(event.location)) groups.set(event.location, []);
+    groups.get(event.location).push(event);
+  }
+  for (const [location, events] of groups) {
+    const content = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = location;
+    content.append(heading);
+    const slide = document.createElement('div');
+    slide.setAttribute('aria-live', 'polite');
+    slide.setAttribute('aria-atomic', 'true');
+    content.append(slide);
+    let activeIndex = 0;
+    const counter = document.createElement('span');
+    const showEvent = () => {
+      const event = events[activeIndex];
+      const link = document.createElement('a');
+      link.className = 'h-map-event-link';
+      link.href = event.url;
+      const title = document.createElement('strong');
+      title.textContent = event.title;
+      const time = document.createElement('small');
+      time.textContent = `${event.starts_at} · Boston time`;
+      const description = document.createElement('span');
+      description.className = 'h-map-event-description';
+      description.textContent = event.description;
+      const action = document.createElement('span');
+      action.className = 'h-map-event-action';
+      action.textContent = 'View event';
+      link.append(title, time, description, action);
+      slide.replaceChildren(link);
+      counter.textContent = `${activeIndex + 1} of ${events.length}`;
+    };
+    if (events.length > 1) {
+      const controls = document.createElement('div');
+      controls.className = 'h-map-carousel-controls';
+      controls.setAttribute('role', 'group');
+      controls.setAttribute('aria-label', 'Events at this location');
+      for (const [label, step] of [['Previous', -1], ['Next', 1]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = label;
+        button.setAttribute('aria-label', `${label} event at ${location}`);
+        button.addEventListener('click', () => {
+          activeIndex = (activeIndex + step + events.length) % events.length;
+          showEvent();
+        });
+        controls.append(button);
+        if (step === -1) controls.append(counter);
+      }
+      content.append(controls);
+    }
+    showEvent();
+    const marker = new Marker({ color: '#800020' })
+      .setLngLat(events[0].coordinates)
+      .setPopup(new Popup({ maxWidth: '260px' }).setDOMContent(content))
+      .addTo(map);
+    marker.getElement().setAttribute('aria-label', `${events.length} event(s) at ${location}`);
+  }
   map.on('load', () => {
     // OpenFreeMap uses the OpenMapTiles building layer and height attributes.
     const layers = map.getStyle().layers;
