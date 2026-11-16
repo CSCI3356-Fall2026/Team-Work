@@ -101,3 +101,18 @@ conversation by entering one or more registered campus account email addresses
 separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
+
+## Events campus map
+
+The events list includes a 3D Boston College campus map using MapLibre GL JS and
+[OpenFreeMap](https://openfreemap.org/quick_start/). No API key is required.
+The map needs an internet connection and a browser with WebGL support. Event
+locations are text only, so the map currently shows campus rather than event pins.
+
+Browser assets are checked into Django static files. To refresh them after changing
+MapLibre (use Node.js 22 or newer):
+
+```bash
+npm ci
+npm run build:maps
+```
