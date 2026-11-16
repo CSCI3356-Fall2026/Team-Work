@@ -1,6 +1,14 @@
 {% extends "social/app_base.html" %}
+{% load static %}
 
 {% block title %}{{ title }}{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  {% if page == "home" %}
+    <link rel="stylesheet" href="{% static 'social/vendor/maplibre/maplibre-gl.css' %}">
+  {% endif %}
+{% endblock %}
 
 {% block app_content %}
   {% if page == "home" %}
@@ -322,9 +330,16 @@
             </div>
 
         </section>
+        <section class="h-card h-campus-map" aria-label="Campus map">
+          <div id="campus-map" class="h-campus-map-view" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
+          <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
+          <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
+        </section>
       </aside>
 
     </div>
+    {{ map_events|json_script:"campus-map-events" }}
+<script type="module" src="{% static 'social/js/events-map.js' %}"></script>
 
   {% else %}
     <section class="h-card h-section-placeholder">

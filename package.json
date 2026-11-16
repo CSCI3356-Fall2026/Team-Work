@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "maplibre-gl": "^6.18.0"
+  },
+  "private": true,
+  "scripts": {
+    "build:maps": "node scripts/copy-maplibre.mjs"
+  }
+}
