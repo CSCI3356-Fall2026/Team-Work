@@ -8,6 +8,8 @@ from django.db.models import F, Q
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
 
+from .tags import extract_hashtags
+
 
 def post_image_path(instance, filename):
     extension = filename.rsplit(".", 1)[-1].lower()
@@ -93,7 +95,15 @@ class Post(models.Model):
         related_name="posts",
     )
     body = models.TextField(max_length=3000, blank=True)
+    tags = models.JSONField(default=list, blank=True)
+    event = models.ForeignKey(
+        "Event", on_delete=models.SET_NULL, null=True, blank=True, related_name="posts"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def hashtags(self):
+        return extract_hashtags(self.body)
 
     class Meta:
         ordering = ["-created_at", "-pk"]
@@ -330,6 +340,17 @@ class Connection(models.Model):
 
 
 class Event(models.Model):
+    class Category(models.TextChoices):
+        SOCIAL = "social", "Social event"
+        CLUB = "club", "Club event"
+        PROFESSIONAL = "professional", "Professional event"
+        ACADEMIC = "academic", "Academic event"
+        ATHLETICS = "athletics", "Athletics event"
+        SERVICE = "service", "Service event"
+        OTHER = "other", "Other event"
+
+    category = models.CharField(max_length=20, choices=Category.choices, blank=True)
+
     organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="events")
     title = models.CharField(max_length=150)
     starts_at = models.DateTimeField()
@@ -341,6 +362,10 @@ class Event(models.Model):
 
     class Meta:
         ordering = ["starts_at", "pk"]
+
+    @property
+    def hashtags(self):
+        return extract_hashtags(f"{self.title} {self.description}")
 
     def __str__(self):
         return self.title

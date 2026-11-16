@@ -1502,3 +1502,58 @@ img.h-avatar {
     display: inline-block;
     margin-top: 12px;
 }
+
+/* Feed discovery and composer tags. */
+.h-search button {
+  border: 0;
+  background: transparent;
+  color: var(--h-maroon, #8a2432);
+  cursor: pointer;
+  font-size: 20px;
+}
+
+.h-feed-filters { padding: 20px; }
+.h-feed-filters form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.h-feed-fields { display: grid; gap: 6px; min-width: 0; }
+.h-feed-fields[hidden] { display: none; }
+.h-feed-fields input,
+.h-feed-fields select {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--h-border, #e8e1db);
+  border-radius: 8px;
+  background: white;
+  color: var(--h-text);
+  font: inherit;
+}
+.h-composer .h-feed-fields { margin-top: 12px; }
+.h-composer-tools { flex-wrap: wrap; }
+.h-interest-picker { margin-top: 12px; }
+.h-interest-picker summary { cursor: pointer; }
+.h-interest-picker fieldset { margin: 10px 0; padding: 0; border: 0; }
+.h-interest-picker fieldset > div { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.h-interest-picker label { display: flex; align-items: center; gap: 6px; }
+.h-interest-picker input { width: auto; }
+.h-feed-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.h-feed-tags a,
+.h-category-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: #f7eef0;
+  color: var(--h-maroon, #8a2432);
+  font-size: 13px;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.h-feed-tags a:hover,
+.h-category-tag:hover { text-decoration: underline; }
+.h-attached-event { margin: 14px 0; padding: 14px; border: 1px solid var(--h-border, #e8e1db); border-radius: 10px; }
+
+@media (max-width: 760px) {
+  .h-topbar { flex-wrap: wrap; gap: 12px; }
+  .h-header-actions { width: 100%; }
+  .h-search { display: flex; flex: 1; width: auto; }
+  .h-feed-filters .h-feed-fields { width: 100%; }
+}

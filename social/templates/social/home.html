@@ -43,6 +43,22 @@
             {{ post_form.body.errors }}
             {{ post_form.body }}
 
+            <div class="h-feed-fields" id="post-event-picker">
+              {{ post_form.event.label_tag }}
+              {{ post_form.event }}
+              {{ post_form.event.errors }}
+              <small>Tag an existing event. Set its category when creating or editing the event.</small>
+            </div>
+            <details class="h-interest-picker" {% if post_form.tags.value or post_form.tags.errors %}open{% endif %}>
+              <summary>Interest tags</summary>
+              <fieldset>
+                <legend class="h-visually-hidden">{{ post_form.tags.label }}</legend>
+                {{ post_form.tags }}
+                {{ post_form.tags.errors }}
+              </fieldset>
+            </details>
+            <p class="h-feature-note">Add hashtags in your post, like #GoEagles. Click a tag to explore the feed.</p>
+
             <div class="h-composer-actions">
               <div class="h-composer-tools">
                 <div class="h-photo-picker">
@@ -70,6 +86,10 @@
                   </label>
                 </div>
 
+                <button class="h-tool-control" type="button" id="event-tag-toggle" aria-expanded="{% if post_form.event.value or post_form.event.errors %}true{% else %}false{% endif %}" aria-controls="post-event-picker">
+                  <span aria-hidden="true">▦</span>
+                  <span>Event Tag</span>
+                </button>
                 <a class="h-tool-control" href="{% url 'event_create' %}">
                   <svg
                     width="20"
@@ -100,6 +120,32 @@
             </p>
           </form>
         </section>
+        <section class="h-card h-feed-filters" aria-label="Filter the feed">
+          <form method="get" action="{% url 'home' %}">
+            {% if feed_query %}<input type="hidden" name="q" value="{{ feed_query }}">{% endif %}
+            <div class="h-feed-fields">
+              <label for="feed-tag">Interest or hashtag</label>
+              <input id="feed-tag" name="tag" value="{{ feed_tag }}" list="feed-interest-options" maxlength="100" placeholder="Any interest or #hashtag">
+              <datalist id="feed-interest-options">
+                {% for interest in feed_interests %}<option value="{{ interest }}">{% endfor %}
+              </datalist>
+            </div>
+            <div class="h-feed-fields">
+              <label for="feed-category">Event category</label>
+              <select id="feed-category" name="category">
+                <option value="">All categories</option>
+                {% for value, label in event_categories %}
+                  <option value="{{ value }}" {% if feed_category == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <button class="h-post-button" type="submit">Filter feed</button>
+            {% if feed_filtered %}<a href="{% url 'home' %}">Clear search and filters</a>{% endif %}
+          </form>
+          {% if feed_filtered %}
+            <p role="status">{{ posts.paginator.count }} result{{ posts.paginator.count|pluralize }}{% if feed_query %} for “{{ feed_query }}”{% endif %}{% if feed_tag %} tagged {{ feed_tag }}{% endif %}.</p>
+          {% endif %}
+        </section>
         <div class="h-post-list">
           {% for post in posts %}
             {% if post.starts_at %}
@@ -109,15 +155,20 @@
             {% endif %}
           {% empty %}
             <section class="h-card h-empty-feed">
-              <h2>Your campus conversation starts here</h2>
-              <p>Posts will appear here once they are available.</p>
+              {% if feed_filtered %}
+                <h2>No matching posts or events</h2>
+                <p>Try another search or tag, or <a href="{% url 'home' %}">clear the filters</a>.</p>
+              {% else %}
+                <h2>Your campus conversation starts here</h2>
+                <p>Posts will appear here once they are available.</p>
+              {% endif %}
             </section>
           {% endfor %}
         </div>
         {% if posts.has_other_pages %}
         <nav class="h-feed-pagination" aria-label="Feed pages">
           {% if posts.has_previous %}
-            <a href="?feed_page={{ posts.previous_page_number }}">
+            <a href="{% querystring feed_page=posts.previous_page_number %}">
               Newer posts
             </a>
           {% endif %}
@@ -127,7 +178,7 @@
           </span>
 
           {% if posts.has_next %}
-            <a href="?feed_page={{ posts.next_page_number }}">
+            <a href="{% querystring feed_page=posts.next_page_number %}">
               Older posts
             </a>
           {% endif %}
@@ -414,6 +465,16 @@
     </section>
   {% endif %}
   <script>
+  const eventToggle = document.getElementById("event-tag-toggle");
+  const eventPicker = document.getElementById("post-event-picker");
+  if (eventToggle && eventPicker) {
+    eventPicker.hidden = eventToggle.getAttribute("aria-expanded") !== "true";
+    eventToggle.addEventListener("click", () => {
+      eventPicker.hidden = !eventPicker.hidden;
+      eventToggle.setAttribute("aria-expanded", String(!eventPicker.hidden));
+      if (!eventPicker.hidden) eventPicker.querySelector("select").focus();
+    });
+  }
   const photoInput = document.querySelector(".h-photo-picker input");
   const photoStatus = document.getElementById("photo-selection");
 

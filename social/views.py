@@ -132,8 +132,12 @@ def page(request, page, post_form=None):
     context = app_context(request, page)
 
     if page == "home":
+        query = request.GET.get("q", "").strip()[:200]
+        tag = request.GET.get("tag", "").strip()[:100]
+        category = request.GET.get("category", "").strip()
+        items = filter_feed(feed_posts(), event_queryset(), query, tag, category)
         feed_page = Paginator(sorted(
-            list(feed_posts()) + list(event_queryset()),
+            items,
             key=lambda item: (item.created_at, item.pk),
             reverse=True,
         ), 20).get_page(
@@ -142,6 +146,14 @@ def page(request, page, post_form=None):
 
         context["map_events"] = event_map_data(event_queryset().filter(starts_at__gte=timezone.now()))
         context["posts"] = feed_page
+        context.update({
+            "feed_query": query,
+            "feed_tag": tag,
+            "feed_category": category,
+            "feed_interests": Profile.INTERESTS,
+            "event_categories": Event.Category.choices,
+            "feed_filtered": bool(query or tag or category),
+        })
         context["post_form"] = (
             post_form if post_form is not None else PostForm()
         )
@@ -234,6 +246,8 @@ def create_post(request):
             post = Post.objects.create(
                 author=request.user,
                 body=form.cleaned_data["body"],
+                tags=form.cleaned_data["tags"],
+                event=form.cleaned_data["event"],
             )
 
             for uploaded_image in form.cleaned_data["images"]:
@@ -388,10 +402,43 @@ def listing_delete(request, listing_id):
     return redirect("marketplace")
 
 
+def filter_feed(posts, events, query="", tag="", category=""):
+    """Search the shared feed; keep feed matching separate from other search sources."""
+    terms = query.casefold().split()
+    selected_tag = tag.casefold()
+    results = []
+    for item in [*posts, *events]:
+        event = item if isinstance(item, Event) else item.event
+        interests = item.tags + (event.tags if event and event is not item else [])
+        hashtags = item.hashtags
+        if event and event is not item:
+            hashtags = list(dict.fromkeys(hashtags + event.hashtags))
+        if selected_tag:
+            if selected_tag.startswith("#"):
+                if selected_tag[1:] not in hashtags:
+                    continue
+            elif selected_tag not in [interest.casefold() for interest in interests]:
+                continue
+        if category and (not event or event.category != category):
+            continue
+        text = item.body if isinstance(item, Post) else ""
+        if event:
+            text += f" {event.title} {event.description} {event.location} {event.get_category_display()}"
+        searchable = f"{text} {' '.join(interests)}".casefold()
+        # A hashtag query matches a complete hashtag, not a longer hashtag prefix.
+        if not all(
+            term[1:] in hashtags if term.startswith("#") else term in searchable
+            for term in terms
+        ):
+            continue
+        results.append(item)
+    return results
+
+
 def feed_posts():
     return (
         Post.objects
-        .select_related("author", "author__profile")
+        .select_related("author", "author__profile", "event")
         .prefetch_related(
             "images",
             Prefetch("comments", queryset=Comment.objects.select_related("author")),

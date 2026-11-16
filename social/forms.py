@@ -3,10 +3,7 @@ from django.utils import timezone
 
 from .models import Event, Listing, Profile
 from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
-#for creating posts on main page
-#Posts currently don't have a size limit, this should be changed later in development
-#Future features to implement:
-    #tags, likes, change time posts from "__ days ago" to "posts on [date at]"
+
 
 class MultipleImageInput(forms.ClearableFileInput):
     allow_multiple_selected = True
@@ -52,6 +49,19 @@ class MultipleImageField(forms.ImageField):
 
 
 class PostForm(forms.Form):
+    event = forms.ModelChoiceField(
+        queryset=Event.objects.order_by("-starts_at", "title"),
+        required=False,
+        empty_label="Choose a campus event (optional)",
+        label="Campus event",
+    )
+    tags = forms.MultipleChoiceField(
+        choices=[(interest, interest) for interest in Profile.INTERESTS],
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Interest tags",
+    )
+
     body = forms.CharField(
         required=False,
         max_length=3000,
@@ -81,9 +91,9 @@ class PostForm(forms.Form):
         if self.errors:
             return cleaned_data
 
-        if not cleaned_data.get("body") and not cleaned_data.get("images"):
+        if not any(cleaned_data.get(field) for field in ("body", "images", "event")):
             raise forms.ValidationError(
-                "Write something or add at least one image."
+                "Write something, add an image, or tag a campus event."
             )
 
         return cleaned_data
@@ -222,7 +232,7 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ["title", "starts_at", "location", "description", "tags"]
+        fields = ["title", "starts_at", "location", "category", "description", "tags"]
         labels = {"starts_at": "Date and time"}
         widgets = {
             "starts_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
@@ -230,5 +240,5 @@ class EventForm(forms.ModelForm):
         }
         help_texts = {
             "starts_at": "Boston time (America/New_York).",
-            "description": "Tell students what to expect. Up to 2,000 characters.",
+            "description": "Tell students what to expect. Up to 2,000 characters. Add hashtags like #GoEagles to help students find your event.",
         }

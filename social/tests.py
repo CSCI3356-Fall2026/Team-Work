@@ -849,3 +849,92 @@ class EventBadgeTests(TestCase):
         self.client.post(reverse("event_rsvp", args=[first.pk]), {"status": "not_going"})
         reader.refresh_from_db()
         self.assertEqual(new_going_people_count(reader), 0)
+
+
+class FeedDiscoveryTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from .models import Event, Post
+
+        for name in ("get_dining_updates", "get_routes"):
+            patcher = patch(f"social.views.{name}", return_value=[])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.user = get_user_model().objects.create_user(username="feed_student", email="feed@bc.edu")
+        complete_profile(self.user)
+        self.client.force_login(self.user)
+        self.event = Event.objects.create(
+            organizer=self.user, title="Career meetup", description="Meet alumni #EagleCareers",
+            location="Gasson Hall", starts_at=timezone.now() + timedelta(days=1),
+            category="professional", tags=["Tech"],
+        )
+        self.post = Post.objects.create(
+            author=self.user, body="Join us #GoEagles #GOEAGLES", tags=["Music"], event=self.event,
+        )
+        self.other = Post.objects.create(author=self.user, body="Lunch #GoEaglesExtra", tags=["Food"])
+
+    def items(self, **params):
+        return list(self.client.get(reverse("home"), params).context["posts"])
+
+    def test_search_posts_events_and_attached_event_information(self):
+        self.assertEqual(set(self.items(q="career")), {self.post, self.event})
+        self.assertEqual(self.items(q="lunch"), [self.other])
+        self.assertEqual(set(self.items(q="gasson tech")), {self.post, self.event})
+        self.assertEqual(self.items(q="no match"), [])
+        self.assertEqual(self.items(q="feed_student"), [])
+        self.assertEqual(set(self.items(q="  CAREER  ")), {self.post, self.event})
+
+    def test_exact_hashtags_interest_category_and_combined_filters(self):
+        self.assertEqual(self.post.hashtags, ["goeagles"])
+        self.assertEqual(self.items(tag="#GOEAGLES"), [self.post])
+        self.assertEqual(self.items(q="#GoEagles"), [self.post])
+        self.assertEqual(set(self.items(tag="Tech")), {self.post, self.event})
+        self.assertEqual(self.items(tag="Music"), [self.post])
+        self.assertEqual(set(self.items(category="professional")), {self.post, self.event})
+        self.assertEqual(self.items(category="social"), [])
+        self.assertEqual(self.items(q="alumni", tag="Music", category="professional"), [self.post])
+        self.assertEqual(self.items(q="alumni", tag="Food"), [])
+        response = self.client.get(reverse("home"), {"q": "absent"})
+        self.assertContains(response, "No matching posts or events")
+        self.assertContains(self.client.get(reverse("home")), '?tag=%23goeagles')
+
+    def test_composer_saves_event_and_interests_and_validates_choices(self):
+        from .models import Post
+        response = self.client.post(reverse("create_post"), {
+            "body": "Hello #campus", "event": self.event.pk, "tags": ["Tech", "Music"],
+        })
+        self.assertRedirects(response, reverse("home"))
+        post = Post.objects.get(body="Hello #campus")
+        self.assertEqual(post.event, self.event)
+        self.assertEqual(post.tags, ["Tech", "Music"])
+        response = self.client.post(reverse("create_post"), {"body": "Bad tags", "tags": ["Unknown"]})
+        self.assertIn("tags", response.context["post_form"].errors)
+        response = self.client.post(reverse("create_post"), {"body": "Bad event", "event": 999999})
+        self.assertIn("event", response.context["post_form"].errors)
+        self.client.post(reverse("create_post"), {"event": self.event.pk})
+        self.assertTrue(Post.objects.filter(body="", event=self.event).exists())
+        self.event.delete()
+        post.refresh_from_db()
+        self.assertIsNone(post.event)
+
+    def test_event_category_validation_and_pagination_preserves_filters(self):
+        from .forms import EventForm
+        from .models import Post
+        data = {
+            "title": "Social night", "description": "Welcome #campus", "location": "Stokes Lawn",
+            "starts_at": timezone.localtime(self.event.starts_at).strftime("%Y-%m-%dT%H:%M"),
+            "category": "social",
+        }
+        form = EventForm(data)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["category"], "social")
+        self.assertFalse(EventForm(data | {"category": "invalid"}).is_valid())
+        for index in range(22):
+            Post.objects.create(author=self.user, body=f"Career {index} #pagination", tags=["Tech"], event=self.event)
+        response = self.client.get(reverse("home"), {
+            "q": "Career", "tag": "Tech", "category": "professional", "feed_page": 1,
+        })
+        self.assertContains(response, "q=Career&amp;tag=Tech&amp;category=professional&amp;feed_page=2")
+        self.assertEqual(len(response.context["posts"]), 20)
+        self.assertTrue(self.items(q="Career", tag="Tech", category="professional", feed_page=2))

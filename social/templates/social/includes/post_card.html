@@ -54,6 +54,15 @@
     </div>
   {% endif %}
 
+  {% include "social/includes/feed_tags.html" with item=post %}
+  {% if post.event %}
+    <section class="h-attached-event" aria-label="Tagged campus event">
+      <strong><a href="{% url 'event_detail' post.event.pk %}">{{ post.event.title }}</a></strong>
+      <p>{{ post.event.starts_at|date:"D, M j · g:i A" }} · {{ post.event.location }}</p>
+      {% include "social/includes/event_tags.html" with event=post.event %}
+    </section>
+  {% endif %}
+
   {% if post.images.all %}
     <div class="h-post-gallery">
       {% for photo in post.images.all %}
