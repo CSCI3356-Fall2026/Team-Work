@@ -1,4 +1,4 @@
-
+from .dining import get_dining_updates
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
@@ -13,6 +13,9 @@ from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
+from django.http import JsonResponse
+from .shuttles import get_routes, get_arrivals
+import requests
 
 from .forms import EventForm, CommentForm, ListingForm, PostForm, ProfileForm
 from .models import (
@@ -124,22 +127,98 @@ def app_context(request, page):
     }
     return context
 
-
 @login_required
 def page(request, page, post_form=None):
     context = app_context(request, page)
+
     if page == "home":
         feed_page = Paginator(sorted(
             list(feed_posts()) + list(event_queryset()),
-            key=lambda item: (item.created_at, item.pk), reverse=True,
+            key=lambda item: (item.created_at, item.pk),
+            reverse=True,
         ), 20).get_page(
             request.GET.get("feed_page")
         )
 
         context["map_events"] = event_map_data(event_queryset().filter(starts_at__gte=timezone.now()))
         context["posts"] = feed_page
-        context["post_form"] = post_form if post_form is not None else PostForm()
+        context["post_form"] = (
+            post_form if post_form is not None else PostForm()
+        )
+
+        # Campus Dining
+        dining_updates = get_dining_updates()
+
+        featured_names = {
+            "Carney's Dining Room",
+            "Lower Live",
+        }
+
+        context["featured_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] in featured_names
+        ]
+
+        context["other_dining"] = [
+            dining for dining in dining_updates
+            if dining["name"] not in featured_names
+        ]
+
+        # BC Shuttle Tracker (no JavaScript)
+        shuttle_routes = []
+        selected_route = None
+        selected_stop = None
+        shuttle_arrivals = []
+        shuttle_error = None
+
+        try:
+            shuttle_routes = get_routes()
+
+            route_id = request.GET.get("shuttle_route")
+            stop_id = request.GET.get("shuttle_stop")
+
+            if route_id:
+                selected_route = next(
+                    (
+                        route for route in shuttle_routes
+                        if str(route["id"]) == route_id
+                    ),
+                    None,
+                )
+
+            if selected_route:
+                if stop_id:
+                    selected_stop = next(
+                        (
+                            stop for stop in selected_route["stops"]
+                            if str(stop["id"]) == stop_id
+                        ),
+                        None,
+                    )
+
+                if selected_stop is None and selected_route["stops"]:
+                    selected_stop = selected_route["stops"][0]
+
+                if selected_stop and selected_route["running"]:
+                    shuttle_arrivals = get_arrivals(
+                        selected_route["id"],
+                        selected_stop["id"],
+                    )
+
+        except Exception as e:
+            print("SHUTTLE ERROR:", repr(e))
+            shuttle_error = "Shuttle information is temporarily unavailable."
+
+        context.update({
+            "shuttle_routes": shuttle_routes,
+            "selected_route": selected_route,
+            "selected_stop": selected_stop,
+            "shuttle_arrivals": shuttle_arrivals,
+            "shuttle_error": shuttle_error,
+        })
+
     return render(request, "social/home.html", context)
+
 @login_required
 @require_POST
 def create_post(request):
@@ -928,3 +1007,64 @@ def new_going_people_count(user):
     if seen_at is not None:
         others = others.filter(updated_at__gt=seen_at)
     return others.values("user_id").distinct().count()
+
+
+def shuttle_data(request):
+    try:
+        routes = get_routes()
+
+        route_id = request.GET.get("route")
+        stop_id = request.GET.get("stop")
+
+        if not route_id or not stop_id:
+            return JsonResponse({
+                "routes": routes,
+            })
+
+        try:
+            route_id = int(route_id)
+            stop_id = int(stop_id)
+        except ValueError:
+            return JsonResponse(
+                {"error": "Invalid route or stop."},
+                status=400,
+            )
+
+        selected_route = next(
+            (r for r in routes if r["id"] == route_id),
+            None,
+        )
+
+        if selected_route is None:
+            return JsonResponse(
+                {"error": "Route not found."},
+                status=404,
+            )
+
+        valid_stop = any(
+            stop["id"] == stop_id
+            for stop in selected_route["stops"]
+        )
+
+        if not valid_stop:
+            return JsonResponse(
+                {"error": "Stop does not belong to route."},
+                status=400,
+            )
+
+        arrivals = []
+
+        if selected_route["running"]:
+            arrivals = get_arrivals(route_id, stop_id)
+
+        return JsonResponse({
+            "route": selected_route,
+            "arrivals": arrivals,
+        })
+
+    except (ValueError, TypeError, KeyError, requests.RequestException):
+        return JsonResponse(
+            {"error": "Shuttle information is temporarily unavailable."},
+            status=503,
+        )
+

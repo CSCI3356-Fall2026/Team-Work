@@ -134,36 +134,201 @@
         </nav>
         {% endif %}
       </section>
-
       <aside class="h-right-column" aria-label="Campus highlights">
         <section class="h-card h-widget">
           <h2>Eagle Net Updates</h2>
+            <div class="h-dining-details">
 
-          <ul class="h-update-list">
-            <li>
-              <span class="h-update-icon" aria-hidden="true">⌖</span>
-              <span>Campus dining updates will appear here.</span>
-            </li>
+              <div class="h-dining-summary">
+                <span class="h-dining-heading">
+                  <span aria-hidden="true">🍽</span>
+                  Campus Dining
+                </span>
+              </div>
 
-            <li>
-              <span class="h-update-icon h-update-gold" aria-hidden="true">
-                ⓘ
-              </span>
-              <span>Shuttle and campus notices are coming soon.</span>
-            </li>
-          </ul>
-        </section>
+              <!-- Carney and Lower Live always visible -->
+              <div class="h-dining-list">
+                {% for dining in featured_dining %}
+                  <div class="h-dining-row">
+                    <div class="h-dining-info">
+                      <span class="h-dining-name">{{ dining.name }}</span>
+                      <span class="h-dining-time">{{ dining.time_label }}</span>
+                    </div>
+                    <span class="h-dining-status
+                      {% if dining.status == 'Unknown' %}is-unknown
+                      {% elif dining.open %}is-open{% endif %}">
 
-        <section class="h-card h-widget">
-          <h2>Trending on The Heights</h2>
+                      {% if dining.status == "Unknown" %}
+                        Unknown
+                      {% elif dining.open %}
+                        Open
+                      {% else %}
+                        Closed
+                      {% endif %}
 
-          <ul class="h-trending-list">
-            <li>#LifeOnTheHeights</li>
-            <li>#CampusCommunity</li>
-            <li>#GassonSunset</li>
-          </ul>
+                    </span>
+                  </div>
+                {% empty %}
+                  <p class="h-dining-empty">
+                    Featured dining hours are currently unavailable.
+                  </p>
+                {% endfor %}
+              </div>
 
-          <p class="h-feature-note">Sample topics</p>
+              <!-- Other dining locations are collapsible -->
+              <details class="h-other-dining">
+                <summary class="h-other-dining-summary">
+                  <span>Show other dining locations</span>
+                  <span class="h-dining-chevron" aria-hidden="true">⌄</span>
+                </summary>
+
+                <div class="h-dining-list">
+                  {% for dining in other_dining %}
+                    <div class="h-dining-row">
+                      <div class="h-dining-info">
+                        <span class="h-dining-name">{{ dining.name }}</span>
+                        <span class="h-dining-time">{{ dining.time_label }}</span>
+                      </div>
+
+                      <span class="h-dining-status {% if dining.open %}is-open{% endif %}">
+                        {% if dining.open %}Open{% else %}Closed{% endif %}
+                      </span>
+                    </div>
+                  {% empty %}
+                    <p class="h-dining-empty">
+                      No additional dining hours available.
+                    </p>
+                  {% endfor %}
+                </div>
+              </details>
+
+              <a
+                class="h-dining-link"
+                href="https://www.bc.edu/bc-web/offices/aux-services/sites/dining/locations/whats-open.html"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View all dining hours ↗
+              </a>
+
+            </div>
+            <div class="h-shuttle-widget">
+
+              <div class="h-shuttle-heading">
+                <span aria-hidden="true">🚌</span>
+                <span>BC Shuttle Tracker</span>
+              </div>
+
+              <form method="get" action="{% url 'home' %}"
+                    class="h-shuttle-controls">
+
+                <label for="shuttle-route">Shuttle route</label>
+                <select id="shuttle-route" name="shuttle_route">
+                  <option value="">Select a route</option>
+
+                  {% for route in shuttle_routes %}
+                    <option value="{{ route.id }}"
+                      {% if selected_route.id == route.id %}selected{% endif %}>
+                      {{ route.name }}
+                    </option>
+                  {% endfor %}
+                </select>
+
+                <label for="shuttle-stop">Shuttle stop</label>
+                <select id="shuttle-stop" name="shuttle_stop">
+                  {% if selected_route %}
+                    {% for stop in selected_route.stops %}
+                      <option value="{{ stop.id }}"
+                        {% if selected_stop.id == stop.id %}selected{% endif %}>
+                        {{ stop.name }}
+                      </option>
+                    {% endfor %}
+                  {% else %}
+                    <option value="">Select a route first</option>
+                  {% endif %}
+                </select>
+
+                <button type="submit" class="h-shuttle-button">
+                  Check Arrivals
+                </button>
+              </form>
+
+              {% if shuttle_error %}
+                <p class="h-dining-empty">{{ shuttle_error }}</p>
+
+              {% elif selected_route %}
+
+                <div class="h-shuttle-status">
+                  <span>Route status</span>
+                  <span>
+                    {% if selected_route.running %}
+                      Running
+                    {% else %}
+                      Not running
+                    {% endif %}
+                  </span>
+                </div>
+
+                {% if not selected_route.running %}
+                  <p class="h-dining-empty">
+                    This route is not currently running.
+                  </p>
+
+                {% elif shuttle_arrivals %}
+                  <div class="h-shuttle-arrival">
+                    <span class="h-shuttle-arrival-caption">
+                      Next arrival at {{ selected_stop.name }}
+                    </span>
+
+                    <strong>{{ shuttle_arrivals.0.label }}</strong>
+
+                    <span class="h-shuttle-arrival-detail">
+                      {% if shuttle_arrivals.0.live %}
+                        Estimated arrival
+                      {% else %}
+                        Scheduled arrival
+                      {% endif %}
+                    </span>
+                  </div>
+
+                  <div class="h-shuttle-upcoming">
+                    {% for arrival in shuttle_arrivals %}
+                      {% if not forloop.first %}
+                        <div class="h-shuttle-upcoming-row">
+                          <span>
+                            {% if arrival.live %}
+                              Estimated
+                            {% else %}
+                              Scheduled
+                            {% endif %}
+                          </span>
+                          <strong>{{ arrival.label }}</strong>
+                        </div>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+
+                {% else %}
+                  <p class="h-dining-empty">
+                    No upcoming arrivals available.
+                  </p>
+                {% endif %}
+
+              {% else %}
+                <p class="h-dining-empty">
+                  Select a shuttle route to see arrival times.
+                </p>
+              {% endif %}
+
+              <a class="h-dining-link"
+                href="https://bostoncollege.transloc.com/routes"
+                target="_blank"
+                rel="noopener noreferrer">
+                View live shuttle map ↗
+              </a>
+
+            </div>
+
         </section>
         <section class="h-card h-campus-map" aria-label="Campus map">
           <div id="campus-map" class="h-campus-map-view" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
@@ -171,6 +336,7 @@
           <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
         </section>
       </aside>
+
     </div>
     {{ map_events|json_script:"campus-map-events" }}
 <script type="module" src="{% static 'social/js/events-map.js' %}"></script>
