@@ -69,7 +69,7 @@ Club ─1:N─ Event                  (optional host club; SET_NULL so events su
 
 - **Feed:** `Post`, `PostImage`, and `Comment` back the Home page.
 - **Marketplace:** `Listing` stores the title, price, category, description, photo, seller, and sold status. Only the seller can edit it, mark it sold, or delete it.
-- **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
+- **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing and sets `is_marketplace=True`; the flag stays set if the listing is later deleted, so the thread stays in the Marketplace inbox tab. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
 - **Clubs:** `Club` stores the name (unique, case-insensitive), category, description, interest tags, meeting info, contact email, and an optional banner. `ClubMembership` links a `User` to a `Club` with a `role` of `member` or `officer`. `Event.club` is an optional link to the host club. See **Clubs & Communities** below.
 
 ### Templates
@@ -93,6 +93,7 @@ The view helper `app_context` supplies each signed-in page with its title, headi
 ### Storage
 
 - **Database:** SQLite at `db.sqlite3`. The schema lives in `social/migrations/`, so run `python manage.py migrate` after pulling.
+- **Migration conflicts:** when two branches each add a migration with the same number, `migrate` fails with "Conflicting migrations detected; multiple leaf nodes". Pages may then crash with errors like `no such column`. Run `python manage.py makemigrations --merge`, commit the generated merge file, and run `migrate` again. `0015_merge_0014_clubs_0014_conversation_is_marketplace` is an example.
 - **Uploaded media:** post images and listing photos are saved under `MEDIA_ROOT` (`media/`) and served at `/media/` only in development. When a listing's photo is replaced or the listing is deleted, the old file is removed after the database transaction commits, so a rolled-back write never deletes a photo that is still in use.
 - **Production:** move to a production database, persistent media storage, and environment-based settings (see **Next Django steps** and the deployment notes below).
 
@@ -179,6 +180,12 @@ separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
 
+The inbox has two tabs, **Messages** and **Marketplace** (`?tab=messages` or
+`?tab=marketplace`), split by `Conversation.is_marketplace`. Each tab has its own
+unread badge, and search only covers the current tab. A marketplace thread whose
+listing was deleted shows a "Listing removed" tag, and its header reads
+"Marketplace message" instead of "Direct message".
+
 ## Clubs & Communities
 
 Students can start a club, join or leave clubs, and run them as officers. All club
@@ -214,7 +221,7 @@ code lives under `# --- Clubs ---` at the bottom of `social/views.py` and
 - A user's clubs: `user.club_memberships.select_related("club")`; each row has `club` and `role`.
 - A club's members: `club.memberships`; officers are `club.memberships.filter(role=ClubMembership.Role.OFFICER)`.
 - Is someone an officer: `club.is_officer(user)`.
-- A club's events: `club.events`. The `Event.club` field and its migration (`0014_clubs`) already exist.
+- A club's events: `club.events`. The `Event.club` field and its migration (`0014_clubs`, merged with the messaging branch in `0015_merge_…`) already exist.
 
 ### TODO
 
