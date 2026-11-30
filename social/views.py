@@ -100,6 +100,7 @@ def app_context(request, page):
     {"route": "marketplace", "label": "Marketplace", "icon": "social/img/icons/marketplace.png"},
     {"route": "profile", "label": "Profile", "icon": "social/img/icons/profile.png"},
     ]
+    notification_items = [item for item in navigation if item.get("badge")]
     # Use stored account details when available.
     # Your current Google login may only populate the email address.
     display_name = (
@@ -122,6 +123,8 @@ def app_context(request, page):
         "headline": headline,
         "intro": intro,
         "navigation": navigation,
+        "notification_items": notification_items,
+        "notification_total": sum(item["badge"] for item in notification_items),
         "display_name": display_name,
         "first_name": first_name,
         "user_initials": initials,

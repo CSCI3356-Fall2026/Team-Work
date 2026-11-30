@@ -269,6 +269,11 @@ img.h-avatar {
   color: var(--h-muted);
 }
 
+.h-notifications {
+  position: relative;
+  flex: none;
+}
+
 .h-notification {
   display: grid;
   place-items: center;
@@ -279,6 +284,40 @@ img.h-avatar {
   border-radius: 50%;
   background: #faf8f5;
   color: var(--h-text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.h-notification::-webkit-details-marker {
+  display: none;
+}
+
+.h-notification > .h-nav-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+}
+
+.h-notification-panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(260px, calc(100vw - 32px));
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--h-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.h-notification-panel p {
+  margin: 0;
+  padding: 10px;
+  color: var(--h-muted);
+  font-size: 13px;
 }
 
 

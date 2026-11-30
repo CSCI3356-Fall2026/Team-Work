@@ -4,7 +4,7 @@
 {% block extra_css %}
   <link
     rel="stylesheet"
-    href="{% static 'social/css/feed.css' %}?v=1"
+    href="{% static 'social/css/feed.css' %}?v=2"
   >
   <link
     rel="stylesheet"
@@ -85,26 +85,35 @@
           <button type="submit" aria-label="Search posts and events">⌕</button>
         </form>
 
-        <button
-          class="h-notification"
-          type="button"
-          aria-label="Notifications, coming soon"
-          title="Notifications coming soon"
-          disabled
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.7"
-            aria-hidden="true"
-          >
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/>
-            <path d="M10 21h4"/>
-          </svg>
-        </button>
+        <details class="h-notifications">
+          <summary class="h-notification" aria-label="Notifications ({{ notification_total }})">
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              aria-hidden="true"
+            >
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/>
+              <path d="M10 21h4"/>
+            </svg>
+            {% if notification_total %}<span class="h-nav-badge" aria-hidden="true">{{ notification_total }}</span>{% endif %}
+          </summary>
+
+          <nav class="h-notification-panel" aria-label="Notification sources">
+            {% for item in notification_items %}
+              <a class="h-nav-link" href="{% url item.route %}">
+                <img class="h-nav-icon" src="{% static item.icon %}" alt="">
+                <span>{{ item.label }}</span>
+                <span class="h-nav-badge" aria-label="{{ item.badge }} {{ item.badge_label|default:'pending requests' }}">{{ item.badge }}</span>
+              </a>
+            {% empty %}
+              <p>No new notifications</p>
+            {% endfor %}
+          </nav>
+        </details>
       </div>
     </header>
 
@@ -117,4 +126,13 @@
     </main>
   </div>
 </div>
+<script>
+  const notifications = document.querySelector(".h-notifications");
+
+  document.addEventListener("click", (event) => {
+    if (notifications.open && !notifications.contains(event.target)) {
+      notifications.open = false;
+    }
+  }, { capture: true });
+</script>
 {% endblock %}

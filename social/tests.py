@@ -780,6 +780,34 @@ class UnreadMessageTests(TestCase):
             ConversationMember.objects.create(conversation=self.conversation, user=user)
         self.client.force_login(self.reader)
 
+    def test_header_combines_sidebar_counts_and_links_to_each_source(self):
+        from .models import Event, EventRSVP
+
+        Connection.objects.create(from_user=self.sender, to_user=self.reader, status="pending")
+        for body in ("First incoming", "Second incoming"):
+            Message.objects.create(conversation=self.conversation, sender=self.sender, body=body)
+        event = Event.objects.create(
+            organizer=self.reader, title="Meetup", starts_at=timezone.now(), location="Campus",
+        )
+        for user in (self.reader, self.sender):
+            EventRSVP.objects.create(event=event, user=user, status="going")
+
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, 'aria-label="Notifications (4)"')
+        panel = response.content.decode().split('aria-label="Notification sources">', 1)[1].split("</nav>", 1)[0]
+        for route, count_label in (
+            ("connections", "1 pending requests"),
+            ("message_inbox", "2 unread messages"),
+            ("events", "1 new people going to your events"),
+        ):
+            self.assertIn(f'href="{reverse(route)}"', panel)
+            self.assertIn(f'aria-label="{count_label}"', panel)
+
+        self.client.force_login(self.outsider)
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, 'aria-label="Notifications (0)"')
+        self.assertContains(response, "No new notifications")
+
     def test_badge_counts_incoming_only_and_opening_marks_only_this_member_read(self):
         from .views import unread_messages
         Message.objects.create(conversation=self.conversation, sender=self.sender, body="First incoming")
