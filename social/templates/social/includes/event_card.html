@@ -4,7 +4,7 @@
   <p><strong>{{ event.starts_at|date:"D, M j, Y · g:i A" }}</strong> · Boston time</p>
   <p>{{ event.location }}</p>
   <p>{{ event.description|truncatechars:160 }}</p>
-  <p class="h-feature-note">Hosted by {{ event.organizer.get_full_name|default:"BC student" }}</p>
+  <p class="h-feature-note">Hosted by {% include "social/includes/event_host.html" %}</p>
   {% include "social/includes/event_tags.html" %}
   <div class="e-actions">
     <a href="{% url 'event_detail' event.pk %}">View event &amp; RSVP</a>

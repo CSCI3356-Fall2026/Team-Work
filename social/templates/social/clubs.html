@@ -1,0 +1,65 @@
+{% extends "social/clubs_base.html" %}
+{% block app_content %}
+<div class="m-toolbar">
+  <nav class="m-categories" aria-label="Club directory views">
+    <a href="{% querystring q=query category=category scope=None p=None %}" {% if not my_clubs %}aria-current="page"{% endif %}>All clubs</a>
+    <a href="{% querystring q=query category=category scope='mine' p=None %}" {% if my_clubs %}aria-current="page"{% endif %}>My clubs</a>
+  </nav>
+  <a class="m-button" href="{% url 'club_create' %}">Start a club</a>
+</div>
+
+<form class="m-search cl-search" method="get" action="{% url 'communities' %}" role="search" aria-label="Club directory">
+  {% if my_clubs %}<input type="hidden" name="scope" value="mine">{% endif %}
+  <label class="h-visually-hidden" for="club-search">Search clubs</label>
+  <input id="club-search" type="search" name="q" value="{{ query }}" maxlength="150" placeholder="Search clubs by name or interest">
+  <label class="h-visually-hidden" for="club-category">Club category</label>
+  <select id="club-category" name="category">
+    <option value="">All categories</option>
+    {% for value, label in categories %}
+      <option value="{{ value }}" {% if category == value %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="m-button" type="submit">Search</button>
+</form>
+
+<p class="m-result-count">{{ clubs.paginator.count }} club{{ clubs.paginator.count|pluralize }}</p>
+<div class="m-grid">
+  {% for club in clubs %}
+    <article class="h-card m-listing">
+      {% if club.banner %}
+        <img class="m-photo" src="{{ club.banner.url }}" alt="" loading="lazy">
+      {% endif %}
+      <div class="m-card-body">
+        <p class="m-category cl-card-meta">{{ club.get_category_display }} · {{ club.member_count }} member{{ club.member_count|pluralize }}</p>
+        <h2><a href="{% url 'club_detail' club.pk %}">{{ club.name }}</a></h2>
+        <p class="m-muted cl-card-description">{{ club.description|truncatechars:160 }}</p>
+        {% if club.tags %}
+          <ul class="e-tags" aria-label="Interest tags">
+            {% for tag in club.tags %}<li>{{ tag }}</li>{% endfor %}
+          </ul>
+        {% endif %}
+      </div>
+    </article>
+  {% empty %}
+    <section class="h-card m-empty">
+      {% if query or category %}
+        <h2>No matching clubs</h2>
+        <a class="m-button" href="{% url 'communities' %}{% if my_clubs %}?scope=mine{% endif %}">Clear filters</a>
+      {% elif my_clubs %}
+        <h2>You haven’t joined a club yet</h2>
+        <a class="m-button" href="{% url 'communities' %}">Browse all clubs</a>
+      {% else %}
+        <h2>No clubs yet</h2>
+      {% endif %}
+    </section>
+  {% endfor %}
+</div>
+
+{% if clubs.has_other_pages %}
+  <nav class="h-feed-pagination" aria-label="Club pages">
+    {% if clubs.has_previous %}<a href="{% querystring q=query category=category scope=scope p=clubs.previous_page_number %}">← Previous</a>{% endif %}
+    <span>Page {{ clubs.number }} of {{ clubs.paginator.num_pages }}</span>
+    {% if clubs.has_next %}<a href="{% querystring q=query category=category scope=scope p=clubs.next_page_number %}">Next →</a>{% endif %}
+  </nav>
+{% endif %}
+{% endblock %}
