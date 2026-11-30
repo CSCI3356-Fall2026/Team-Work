@@ -17,8 +17,10 @@ from django.http import JsonResponse
 from .shuttles import get_routes, get_arrivals
 import requests
 
-from .forms import EventForm, CommentForm, ListingForm, PostForm, ProfileForm
+from .forms import ClubForm, EventForm, CommentForm, ListingForm, PostForm, ProfileForm
 from .models import (
+    Club,
+    ClubMembership,
     Event,
     EventRSVP,
     Comment,
@@ -1115,3 +1117,130 @@ def shuttle_data(request):
             status=503,
         )
 
+
+# --- Clubs ---
+# Any student can join a club; only its officers can edit it, delete it, or change roles.
+def officer_club(user, club_id):
+    return get_object_or_404(
+        Club, pk=club_id, memberships__user=user, memberships__role=ClubMembership.Role.OFFICER
+    )
+
+
+def is_last_officer(membership):
+    return (
+        membership.role == ClubMembership.Role.OFFICER
+        and not membership.club.memberships.filter(role=ClubMembership.Role.OFFICER)
+        .exclude(pk=membership.pk).exists()
+    )
+
+
+@login_required
+def club_detail(request, club_id):
+    club = get_object_or_404(Club, pk=club_id)
+    memberships = list(club.memberships.select_related("user__profile"))
+    for membership in memberships:
+        person = membership.user
+        person.display_name = student_name(person)
+        person.initials = "".join(word[0] for word in person.display_name.split()[:2]).upper()
+    membership = next((m for m in memberships if m.user_id == request.user.pk), None)
+    context = app_context(request, "communities")
+    context.update({
+        "title": club.name,
+        "club": club,
+        "membership": membership,
+        "is_officer": membership is not None and membership.role == ClubMembership.Role.OFFICER,
+        "officers": [m for m in memberships if m.role == ClubMembership.Role.OFFICER],
+        "members": [m for m in memberships if m.role == ClubMembership.Role.MEMBER],
+        "member_count": len(memberships),
+        "upcoming_events": event_queryset().filter(club=club, starts_at__gte=timezone.now()),
+    })
+    return render(request, "social/club_detail.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def club_form(request, club_id=None):
+    club = officer_club(request.user, club_id) if club_id else None
+    form = ClubForm(request.POST or None, request.FILES or None, instance=club)
+    if request.method == "POST":
+        # Bind even an empty submission so required-field errors are displayed.
+        form = ClubForm(request.POST, request.FILES, instance=club)
+        old_banner = club.banner.name if club else ""
+        if form.is_valid():
+            saved = form.save(commit=False)
+            storage = saved.banner.storage
+            try:
+                with transaction.atomic():
+                    if club is None:
+                        saved.created_by = request.user
+                    saved.save()
+                    if club is None:
+                        ClubMembership.objects.create(club=saved, user=request.user, role=ClubMembership.Role.OFFICER)
+                    if old_banner and old_banner != saved.banner.name:
+                        transaction.on_commit(lambda: storage.delete(old_banner))
+            except Exception:
+                if saved.banner.name and saved.banner.name != old_banner and saved.banner._committed:
+                    storage.delete(saved.banner.name)
+                raise
+            messages.success(request, "Club updated." if club else "Your club was created. You're its first officer.")
+            return redirect("club_detail", club_id=saved.pk)
+    context = app_context(request, "communities")
+    context.update({"title": "Edit club" if club else "Start a club", "club": club, "form": form})
+    return render(request, "social/club_form.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def club_delete(request, club_id):
+    club = officer_club(request.user, club_id)
+    if request.method == "POST":
+        club.delete()
+        messages.success(request, "Club deleted. Its events were kept but are no longer linked to it.")
+        return redirect("communities")
+    context = app_context(request, "communities")
+    context.update({"title": "Delete club", "club": club})
+    return render(request, "social/club_confirm_delete.html", context)
+
+
+@login_required
+@require_POST
+def club_join(request, club_id):
+    club = get_object_or_404(Club, pk=club_id)
+    _, created = ClubMembership.objects.get_or_create(club=club, user=request.user)
+    if created:
+        messages.success(request, f"You joined {club.name}.")
+    return redirect("club_detail", club_id=club.pk)
+
+
+@login_required
+@require_POST
+def club_leave(request, club_id):
+    club = get_object_or_404(Club, pk=club_id)
+    membership = club.memberships.filter(user=request.user).first()
+    if membership is None:
+        return redirect("club_detail", club_id=club.pk)
+    if is_last_officer(membership):
+        messages.error(request, "You're the only officer. Make someone else an officer or delete the club before leaving.")
+        return redirect("club_detail", club_id=club.pk)
+    membership.delete()
+    messages.success(request, f"You left {club.name}.")
+    return redirect("club_detail", club_id=club.pk)
+
+
+@login_required
+@require_POST
+def club_member_role(request, club_id, user_id):
+    club = officer_club(request.user, club_id)
+    membership = get_object_or_404(ClubMembership, club=club, user_id=user_id)
+    role = request.POST.get("role")
+    if role not in ClubMembership.Role.values:
+        return HttpResponseBadRequest("Choose a valid role.")
+    if role == ClubMembership.Role.MEMBER and is_last_officer(membership):
+        messages.error(request, "A club needs at least one officer. Make someone else an officer first.")
+        return redirect("club_detail", club_id=club.pk)
+    if membership.role != role:
+        membership.role = role
+        membership.save(update_fields=["role"])
+        name = student_name(membership.user)
+        messages.success(request, f"{name} is now an officer." if role == ClubMembership.Role.OFFICER else f"{name} is now a member.")
+    return redirect("club_detail", club_id=club.pk)

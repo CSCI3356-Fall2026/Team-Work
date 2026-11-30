@@ -1,0 +1,23 @@
+<li class="h-card c-person cl-member">
+  <a class="c-person-link" href="{% if member.user_id == user.pk %}{% url 'profile' %}{% else %}{% url 'person_profile' member.user_id %}{% endif %}">
+    {% if member.user.profile.avatar_url %}
+      <img class="h-avatar c-avatar" src="{{ member.user.profile.avatar_url }}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    {% else %}
+      <span class="h-avatar c-avatar" aria-hidden="true">{{ member.user.initials }}</span>
+    {% endif %}
+    <span class="c-person-info">
+      <strong>{{ member.user.display_name }}{% if member.user_id == user.pk %} (you){% endif %}</strong>
+      <small>{{ member.get_role_display }} · joined {{ member.joined_at|date:"M Y" }}</small>
+    </span>
+  </a>
+  {% if is_officer %}
+    <form method="post" action="{% url 'club_member_role' club.pk member.user_id %}">
+      {% csrf_token %}
+      {% if member.role == "officer" %}
+        <button class="m-button m-button-light" name="role" value="member" type="submit">Make member</button>
+      {% else %}
+        <button class="m-button m-button-light" name="role" value="officer" type="submit">Make officer</button>
+      {% endif %}
+    </form>
+  {% endif %}
+</li>

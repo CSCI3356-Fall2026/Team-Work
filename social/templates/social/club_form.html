@@ -1,0 +1,15 @@
+{% extends "social/clubs_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% if club %}{% url 'club_detail' club.pk %}{% else %}{% url 'communities' %}{% endif %}">← {% if club %}Back to club{% else %}Back to clubs{% endif %}</a>
+<section class="h-card m-form-card">
+  <h2>{{ title }}</h2>
+  <p class="m-muted">Name, category, and description are required. {% if not club %}You'll be the club's first officer, and you can make other members officers later.{% endif %}</p>
+  <form method="post" enctype="multipart/form-data" novalidate>
+    {% csrf_token %}{{ form.non_field_errors }}
+    {% for field in form %}<div class="m-field">{% if field.name == "tags" %}<fieldset class="e-tag-picker"><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}{% if field.help_text %}<small class="m-muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}
+    {% if club.banner %}<p class="m-muted">Current banner is kept unless you upload a new one.</p>{% endif %}
+    {% if form.errors %}<p role="alert">Please correct the errors above.</p>{% endif %}
+    <div class="m-actions"><button class="m-button" type="submit">{% if club %}Save changes{% else %}Create club{% endif %}</button><a class="m-button m-button-light" href="{% if club %}{% url 'club_detail' club.pk %}{% else %}{% url 'communities' %}{% endif %}">Cancel</a></div>
+  </form>
+</section>
+{% endblock %}

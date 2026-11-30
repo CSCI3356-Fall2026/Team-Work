@@ -7,6 +7,8 @@ from django.contrib.admin.models import LogEntry, CHANGE
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
 from .models import (
+    Club,
+    ClubMembership,
     Profile,
     Post,
     PostImage,
@@ -175,3 +177,17 @@ class EagleNetUserAdmin(UserAdmin):
 admin.site.unregister(User)
 admin.site.register(User, EagleNetUserAdmin)
 
+
+class ClubMembershipInline(admin.TabularInline):
+    model = ClubMembership
+    extra = 0
+    readonly_fields = ("joined_at",)
+
+
+@admin.register(Club)
+class ClubAdmin(admin.ModelAdmin):
+    list_display = ("name", "category", "created_by", "created_at")
+    search_fields = ("name", "description", "created_by__email")
+    list_filter = ("category",)
+    readonly_fields = ("created_at", "updated_at")
+    inlines = [ClubMembershipInline]

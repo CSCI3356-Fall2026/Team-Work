@@ -1,0 +1,43 @@
+{% extends "social/clubs_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% url 'communities' %}">← Back to clubs</a>
+{% if club.banner %}<img class="cl-banner" src="{{ club.banner.url }}" alt="">{% endif %}
+<div class="e-detail-layout">
+  <article class="h-card e-panel">
+    <p class="h-eyebrow">{{ club.get_category_display }} · {{ member_count }} member{{ member_count|pluralize }}</p>
+    <h2>{{ club.name }}</h2>
+    {% if is_officer %}
+    <section class="e-owner" aria-label="Manage your club">
+      <strong>You're an officer of this club</strong>
+      <div class="m-actions"><a class="m-button" href="{% url 'club_edit' club.pk %}">Edit club</a><a class="m-button m-button-light" href="{% url 'club_delete' club.pk %}">Delete club</a></div>
+    </section>
+    {% endif %}
+    <div class="m-description">{{ club.description|linebreaksbr }}</div>
+    {% if club.tags %}<ul class="e-tags" aria-label="Interest tags">{% for tag in club.tags %}<li>{{ tag }}</li>{% endfor %}</ul>{% endif %}
+    <dl class="e-facts">
+      {% if club.meeting_info %}<dt>Meetings</dt><dd>{{ club.meeting_info }}</dd>{% endif %}
+      {% if club.contact_email %}<dt>Contact</dt><dd><a href="mailto:{{ club.contact_email }}">{{ club.contact_email }}</a></dd>{% endif %}
+    </dl>
+    <h3>Upcoming events</h3>
+    {% for event in upcoming_events %}
+      {% include "social/includes/event_card.html" %}
+    {% empty %}
+      <p class="m-muted">No upcoming events yet.</p>
+    {% endfor %}
+  </article>
+  <aside class="h-card e-panel" aria-label="Membership">
+    <h2>Membership</h2>
+    {% if membership %}
+      <p class="m-muted">You're a{% if is_officer %}n officer{% else %} member{% endif %} of this club.</p>
+      <form method="post" action="{% url 'club_leave' club.pk %}">{% csrf_token %}<button class="m-button m-button-light" type="submit">Leave club</button></form>
+    {% else %}
+      <p class="m-muted">Join to show up in the member list and keep track of this club.</p>
+      <form method="post" action="{% url 'club_join' club.pk %}">{% csrf_token %}<button class="m-button" type="submit">Join club</button></form>
+    {% endif %}
+    <h3>Officers ({{ officers|length }})</h3>
+    <ul class="cl-members">{% for member in officers %}{% include "social/includes/club_member.html" %}{% endfor %}</ul>
+    <h3>Members ({{ members|length }})</h3>
+    <ul class="cl-members">{% for member in members %}{% include "social/includes/club_member.html" %}{% empty %}<li class="m-muted">No members yet.</li>{% endfor %}</ul>
+  </aside>
+</div>
+{% endblock %}
