@@ -9,7 +9,7 @@ from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from .locations import CAMPUS_MAP_BOUNDS, CUSTOM_PIN_MIN_DISTANCE_METERS, EVENT_LOCATIONS, LOCATION_ALIASES
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
@@ -968,11 +968,16 @@ def listing_message(request, listing_id):
 def event_map_data(events):
     points = []
     for event in events:
-        location = LOCATION_ALIASES.get(event.location, event.location)
-        coordinates = EVENT_LOCATIONS.get(location)
+        if event.latitude is not None and event.longitude is not None:
+            location = event.location
+            coordinates = [float(event.longitude), float(event.latitude)]
+        else:
+            location = LOCATION_ALIASES.get(event.location, event.location)
+            coordinates = EVENT_LOCATIONS.get(location)
         if coordinates:
             points.append({
                 "title": event.title, "location": location, "description": event.description,
+                "club_name": event.club.name if event.club_id else None,
                 "coordinates": coordinates,
                 "starts_at": timezone.localtime(event.starts_at).strftime("%a, %b %d · %I:%M %p"),
                 "url": reverse("event_detail", args=[event.pk]),
@@ -994,14 +999,25 @@ def events(request):
     profile.save(update_fields=["events_seen_at"])
     context = app_context(request, "events")
     query = request.GET.get("q", "").strip()[:150]
+    filters = {
+        "suggested": ("Suggested for you", "Upcoming events that match the interests on your profile."),
+        "upcoming": ("Upcoming", "All events that have yet to start."),
+        "mine": ("My events", "Events you created, including events you created for a club."),
+        "rsvped": ("Going & interested", "Events you marked Going or Interested."),
+        "clubs": ("My club events", "Events hosted by clubs where you’re a member or officer."),
+        "past": ("Past events", "Events whose scheduled start time has passed."),
+    }
     scope = request.GET.get("scope", "suggested")
-    if scope not in {"suggested", "upcoming", "mine", "rsvped", "past"}:
+    if scope not in filters:
         scope = "suggested"
     items = event_queryset()
     if scope == "mine":
         items = items.filter(organizer=request.user)
     elif scope == "rsvped":
         items = items.filter(rsvps__user=request.user, rsvps__status__in=["going", "interested"])
+    elif scope == "clubs":
+        memberships = ClubMembership.objects.filter(user=request.user).values("club_id")
+        items = items.filter(club_id__in=memberships)
     elif scope == "past":
         items = items.filter(starts_at__lt=timezone.now()).order_by("-starts_at", "-pk")
     else:
@@ -1016,6 +1032,7 @@ def events(request):
     if query:
         items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
     context["map_events"] = event_map_data(items)
+    context["event_filters"] = filters
     context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
     return render(request, "social/events.html", context)
 
@@ -1046,6 +1063,12 @@ def event_form(request, event_id=None):
         return redirect("event_detail", event_id=saved.pk)
     context = app_context(request, "events")
     context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
+    context["event_pin_settings"] = {
+        "bounds": CAMPUS_MAP_BOUNDS,
+        "presetLocations": EVENT_LOCATIONS,
+        "minDistance": CUSTOM_PIN_MIN_DISTANCE_METERS,
+        "reservedNames": form.reserved_location_names,
+    }
     return render(request, "social/event_form.html", context)
 
 

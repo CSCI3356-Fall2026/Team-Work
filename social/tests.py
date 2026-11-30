@@ -655,21 +655,111 @@ class EventTests(TestCase):
         response = self.client.post(reverse("event_create"), self.data | {"location": "Unlisted place"})
         self.assertIn("location", response.context["form"].errors)
 
+    def test_custom_pin_requires_campus_coordinates_and_can_be_edited(self):
+        from .models import Event
+
+        create = reverse("event_create")
+        response = self.client.get(create)
+        self.assertEqual(
+            response.context["form"].fields["location"].choices[:2],
+            [("", "Select a location"), ("custom", "Custom Location")],
+        )
+        custom = self.data | {
+            "title": "Custom meetup",
+            "location": "custom",
+            "custom_location_name": "South steps",
+            "latitude": "42.335500",
+            "longitude": "-71.168500",
+        }
+        for reserved in ("  gASSON   Hall  ", "Gasson"):
+            response = self.client.post(create, custom | {"custom_location_name": reserved})
+            self.assertFormError(
+                response.context["form"], "custom_location_name",
+                "Choose a different name. This name is reserved for the location dropdown.",
+            )
+        for latitude in ("42.335796", "42.335896"):
+            response = self.client.post(create, custom | {"latitude": latitude, "longitude": "-71.170446"})
+            self.assertFormError(
+                response.context["form"], "location",
+                "Choose a pin at least 25 meters from Gasson Hall, or select it from the dropdown.",
+            )
+        for invalid in (
+            {"latitude": ""},
+            {"longitude": "-72.000000"},
+            {"custom_location_name": ""},
+        ):
+            response = self.client.post(create, custom | invalid)
+            self.assertTrue(response.context["form"].errors)
+            self.assertFalse(Event.objects.filter(title=custom["title"]).exists())
+
+        response = self.client.post(create, custom)
+        event = Event.objects.get(title=custom["title"])
+        self.assertRedirects(response, reverse("event_detail", args=[event.pk]))
+        self.assertEqual(event.location, "South steps")
+        response = self.client.get(reverse("events"), {"scope": "upcoming", "q": event.title})
+        self.assertEqual(response.context["map_events"][0]["coordinates"], [-71.1685, 42.3355])
+
+        edit = reverse("event_edit", args=[event.pk])
+        form = self.client.get(edit).context["form"]
+        self.assertEqual(form["location"].value(), "custom")
+        self.assertEqual(form["custom_location_name"].value(), "South steps")
+        self.assertRedirects(self.client.post(edit, custom | {"longitude": "-71.169000"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual(float(event.longitude), -71.169)
+        self.assertRedirects(self.client.post(edit, custom | {"location": "Gasson Hall"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual((event.location, event.latitude, event.longitude), ("Gasson Hall", None, None))
+
     def test_map_points_follow_event_locations_and_filters(self):
         from .locations import EVENT_LOCATIONS
+        from .models import Club
+
         response = self.client.get(reverse("events"), {"scope": "upcoming"})
         point = response.context["map_events"][0]
         self.assertEqual(point["description"], self.event.description)
+        self.assertIsNone(point["club_name"])
         self.assertEqual(point["coordinates"], EVENT_LOCATIONS["Stokes Lawn"])
         self.assertEqual(point["url"], reverse("event_detail", args=[self.event.pk]))
         self.assertContains(response, 'id="campus-map-events"')
+        club = Club.objects.create(name="Campus Outdoors Club", category=Club.Category.SPORTS)
+        self.event.club = club
+        self.event.save(update_fields=["club"])
         home = self.client.get(reverse("home"))
         self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
+        self.assertEqual(home.context["map_events"][0]["club_name"], club.name)
+        hosted = self.client.get(reverse("events"), {"scope": "upcoming"})
+        self.assertEqual(hosted.context["map_events"][0]["club_name"], club.name)
         filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})
         self.assertEqual(filtered.context["map_events"], [])
         self.client.post(reverse("event_edit", args=[self.event.pk]), self.data | {"location": "Cleveland Circle"})
         updated = self.client.get(reverse("events"), {"scope": "upcoming"})
         self.assertEqual(updated.context["map_events"][0]["coordinates"], EVENT_LOCATIONS["Cleveland Circle"])
+
+    def test_club_events_scope_includes_member_and_officer_clubs(self):
+        from .models import Club, ClubMembership, Event
+
+        for name, role in (
+            ("Member Club", ClubMembership.Role.MEMBER),
+            ("Officer Club", ClubMembership.Role.OFFICER),
+            ("Other Club", None),
+        ):
+            club = Club.objects.create(name=name, category=Club.Category.SPORTS)
+            if role:
+                ClubMembership.objects.create(club=club, user=self.host, role=role)
+            Event.objects.create(
+                organizer=self.student, club=club, title=name, starts_at=self.event.starts_at,
+                location=self.event.location, description="Club meetup.",
+            )
+
+        url = reverse("events")
+        response = self.client.get(url, {"scope": "clubs"})
+        expected = ["Member Club", "Officer Club"]
+        self.assertContains(response, 'aria-current="page">My club events</a>')
+        self.assertEqual([event.title for event in response.context["events"]], expected)
+        self.assertEqual([point["title"] for point in response.context["map_events"]], expected)
+
+        searched = self.client.get(url, {"scope": "clubs", "q": "Officer"})
+        self.assertEqual([event.title for event in searched.context["events"]], ["Officer Club"])
 
     def test_create_read_update_delete_and_feed(self):
         from .models import Event, EventRSVP
