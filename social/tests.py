@@ -981,3 +981,153 @@ class FeedDiscoveryTests(TestCase):
         self.assertContains(response, "q=Career&amp;tag=Tech&amp;category=professional&amp;feed_page=2")
         self.assertEqual(len(response.context["posts"]), 20)
         self.assertTrue(self.items(q="Career", tag="Tech", category="professional", feed_page=2))
+
+
+# --- Clubs ---
+class ClubTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.media = tempfile.mkdtemp()
+        cls.settings_override = override_settings(MEDIA_ROOT=cls.media)
+        cls.settings_override.enable()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.settings_override.disable()
+        rmtree(cls.media)
+        super().tearDownClass()
+
+    def setUp(self):
+        from .models import Club, ClubMembership
+        users = get_user_model().objects
+        self.officer = users.create_user(username="ofc", email="ofc@bc.edu", first_name="Olive", last_name="Officer")
+        self.student = users.create_user(username="stu", email="stu@bc.edu", first_name="Stu", last_name="Dent")
+        for user in (self.officer, self.student):
+            complete_profile(user)
+        self.club = Club.objects.create(name="Hiking Club", category="sports", description="We hike.", created_by=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.officer, role="officer")
+        self.data = {"name": "Chess Club", "category": "academic", "description": "Weekly games.", "tags": ["Gaming"]}
+        self.client.force_login(self.officer)
+
+    def url(self, name, *args):
+        return reverse(name, args=args or [self.club.pk])
+
+    def test_create_makes_creator_officer(self):
+        from .models import Club
+        response = self.client.post(reverse("club_create"), self.data | {"banner": photo()})
+        club = Club.objects.get(name="Chess Club")
+        self.assertRedirects(response, self.url("club_detail", club.pk))
+        self.assertEqual(club.created_by, self.officer)
+        self.assertEqual(club.tags, ["Gaming"])
+        self.assertTrue(club.banner)
+        self.assertTrue(club.is_officer(self.officer))
+
+    def test_required_fields_duplicate_name_and_tag_limit(self):
+        from .models import Club, Profile
+        response = self.client.post(reverse("club_create"), {})
+        self.assertEqual(set(response.context["form"].errors), {"name", "category", "description"})
+        response = self.client.post(reverse("club_create"), self.data | {"name": "  hiking   club "})
+        self.assertIn("name", response.context["form"].errors)
+        response = self.client.post(reverse("club_create"), self.data | {"tags": Profile.INTERESTS[:7]})
+        self.assertIn("tags", response.context["form"].errors)
+        self.assertEqual(Club.objects.count(), 1)
+
+    def test_detail_shows_club_and_officer_controls(self):
+        response = self.client.get(self.url("club_detail"))
+        self.assertContains(response, "Hiking Club")
+        self.assertContains(response, "Edit club")
+        self.assertContains(response, "Olive Officer")
+        self.client.force_login(self.student)
+        response = self.client.get(self.url("club_detail"))
+        self.assertContains(response, "Join club")
+        self.assertNotContains(response, "Edit club")
+        self.assertNotContains(response, "Make officer")
+
+    def test_edit_keeps_name_and_replaces_banner(self):
+        self.client.post(self.url("club_edit"), {"name": "Hiking Club", "category": "sports", "description": "New.", "banner": photo()})
+        self.club.refresh_from_db()
+        first = self.club.banner.name
+        self.assertEqual(self.club.description, "New.")
+        self.client.post(self.url("club_edit"), {"name": "Hiking Club", "category": "sports", "description": "New."})
+        self.club.refresh_from_db()
+        self.assertEqual(self.club.banner.name, first)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self.url("club_edit"), {"name": "Hiking Club", "category": "sports", "description": "New.", "banner": photo()})
+        self.club.refresh_from_db()
+        self.assertNotEqual(self.club.banner.name, first)
+        self.assertFalse(self.club.banner.storage.exists(first))
+
+    def test_delete_keeps_events_but_unlinks_them(self):
+        from datetime import timedelta
+        from .models import Club, ClubMembership, Event
+        event = Event.objects.create(
+            organizer=self.officer, club=self.club, title="Blue Hills hike",
+            starts_at=timezone.now() + timedelta(days=3), location="Stokes Lawn", description="Bring water.",
+        )
+        self.assertContains(self.client.get(self.url("club_detail")), "Blue Hills hike")
+        self.assertContains(self.client.get(self.url("club_delete")), "Yes, delete club")
+        self.assertRedirects(self.client.post(self.url("club_delete")), reverse("communities"))
+        self.assertFalse(Club.objects.exists())
+        self.assertFalse(ClubMembership.objects.exists())
+        event.refresh_from_db()
+        self.assertIsNone(event.club)
+
+    def test_non_officers_cannot_manage(self):
+        from .models import ClubMembership
+        ClubMembership.objects.create(club=self.club, user=self.student)
+        self.client.force_login(self.student)
+        for name in ["club_edit", "club_delete"]:
+            self.assertEqual(self.client.get(self.url(name)).status_code, 404)
+            self.assertEqual(self.client.post(self.url(name), self.data).status_code, 404)
+        role_url = self.url("club_member_role", self.club.pk, self.student.pk)
+        self.assertEqual(self.client.post(role_url, {"role": "officer"}).status_code, 404)
+        self.assertFalse(self.club.is_officer(self.student))
+
+    def test_join_and_leave(self):
+        self.client.force_login(self.student)
+        self.client.post(self.url("club_join"))
+        self.client.post(self.url("club_join"))
+        self.assertEqual(self.club.memberships.filter(user=self.student).count(), 1)
+        self.assertContains(self.client.get(self.url("club_detail")), "Leave club")
+        self.client.post(self.url("club_leave"))
+        self.assertFalse(self.club.memberships.filter(user=self.student).exists())
+        self.client.post(self.url("club_leave"))
+
+    def test_last_officer_cannot_leave_or_step_down(self):
+        self.client.post(self.url("club_leave"))
+        self.assertTrue(self.club.is_officer(self.officer))
+        own_role = self.url("club_member_role", self.club.pk, self.officer.pk)
+        self.client.post(own_role, {"role": "member"})
+        self.assertTrue(self.club.is_officer(self.officer))
+        self.client.force_login(self.student)
+        self.client.post(self.url("club_join"))
+        self.client.force_login(self.officer)
+        self.client.post(self.url("club_member_role", self.club.pk, self.student.pk), {"role": "officer"})
+        self.assertTrue(self.club.is_officer(self.student))
+        self.client.post(self.url("club_leave"))
+        self.assertFalse(self.club.memberships.filter(user=self.officer).exists())
+
+    def test_role_changes_validate_role_and_membership(self):
+        url = self.url("club_member_role", self.club.pk, self.student.pk)
+        self.assertEqual(self.client.post(url, {"role": "officer"}).status_code, 404)
+        self.client.force_login(self.student)
+        self.client.post(self.url("club_join"))
+        self.client.force_login(self.officer)
+        self.assertEqual(self.client.post(url, {"role": "president"}).status_code, 400)
+        self.client.post(url, {"role": "officer"})
+        self.client.post(url, {"role": "member"})
+        self.assertFalse(self.club.is_officer(self.student))
+
+    def test_login_post_only_and_csrf(self):
+        from django.test import Client
+        for name in ["club_join", "club_leave"]:
+            self.assertEqual(self.client.get(self.url(name)).status_code, 405)
+        self.assertEqual(self.client.get(self.url("club_member_role", self.club.pk, self.officer.pk)).status_code, 405)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.officer)
+        self.assertEqual(csrf_client.post(self.url("club_delete")).status_code, 403)
+        self.client.logout()
+        for name, args in [("club_create", []), ("club_detail", [self.club.pk]), ("club_edit", [self.club.pk]), ("club_delete", [self.club.pk])]:
+            self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 302)
+        self.assertEqual(self.client.post(self.url("club_join")).status_code, 302)

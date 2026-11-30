@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Event, Listing, Profile
+from .models import Club, Event, Listing, Profile
 from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
 
 
@@ -242,3 +242,47 @@ class EventForm(forms.ModelForm):
             "starts_at": "Boston time (America/New_York).",
             "description": "Tell students what to expect. Up to 2,000 characters. Add hashtags like #GoEagles to help students find your event.",
         }
+
+
+class ClubForm(forms.ModelForm):
+    tags = forms.MultipleChoiceField(
+        choices=[(interest, interest) for interest in Profile.INTERESTS],
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        label="Interest tags",
+        help_text="Optional. Pick up to six so students with these interests can find your club.",
+    )
+
+    class Meta:
+        model = Club
+        fields = ["name", "category", "description", "meeting_info", "contact_email", "tags", "banner"]
+        labels = {"meeting_info": "When and where you meet", "contact_email": "Contact email", "banner": "Banner image"}
+        widgets = {
+            "name": forms.TextInput(attrs={"placeholder": "e.g. BC Hiking Club", "autofocus": True}),
+            "description": forms.Textarea(attrs={"rows": 5, "placeholder": "What your club does and who should join."}),
+            "meeting_info": forms.TextInput(attrs={"placeholder": "e.g. Tuesdays at 7 PM in Stokes 195"}),
+            "banner": forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}),
+        }
+        help_texts = {
+            "description": "Up to 2,000 characters.",
+            "meeting_info": "Optional.",
+            "contact_email": "Optional. Shown on your club page.",
+            "banner": "Optional. JPEG, PNG, or WebP up to 5 MB.",
+        }
+
+    def clean_name(self):
+        name = " ".join(self.cleaned_data["name"].split())
+        taken = Club.objects.filter(name__iexact=name).exclude(pk=self.instance.pk)
+        if taken.exists():
+            raise forms.ValidationError("A club with this name already exists.")
+        return name
+
+    def clean_tags(self):
+        tags = self.cleaned_data["tags"]
+        if len(tags) > 6:
+            raise forms.ValidationError("Pick up to six interest tags.")
+        return tags
+
+    def clean_banner(self):
+        banner = self.cleaned_data["banner"]
+        return validate_photo(banner) if banner else banner

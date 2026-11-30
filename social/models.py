@@ -355,6 +355,7 @@ class Event(models.Model):
     category = models.CharField(max_length=20, choices=Category.choices, blank=True)
 
     organizer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="events")
+    club = models.ForeignKey("Club", on_delete=models.SET_NULL, null=True, blank=True, related_name="events")
     title = models.CharField(max_length=150)
     starts_at = models.DateTimeField()
     location = models.CharField(max_length=200)
@@ -387,3 +388,69 @@ class EventRSVP(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["event", "user"], name="unique_event_rsvp")]
+
+
+# Clubs: any student can join; officers manage the club and its members.
+def club_banner_path(instance, filename):
+    extension = filename.rsplit(".", 1)[-1].lower()
+    return f"clubs/{uuid4().hex}.{extension}"
+
+
+class Club(models.Model):
+    class Category(models.TextChoices):
+        ACADEMIC = "academic", "Academic"
+        ARTS = "arts", "Arts & Performance"
+        CULTURAL = "cultural", "Cultural"
+        PROFESSIONAL = "professional", "Professional"
+        SERVICE = "service", "Service"
+        SPORTS = "sports", "Sports & Recreation"
+        RELIGIOUS = "religious", "Faith & Spirituality"
+        OTHER = "other", "Other"
+
+    name = models.CharField(max_length=100, unique=True)
+    description = models.TextField(max_length=2000)
+    category = models.CharField(max_length=20, choices=Category.choices)
+    tags = models.JSONField(default=list, blank=True)
+    meeting_info = models.CharField(max_length=200, blank=True)
+    contact_email = models.EmailField(blank=True)
+    banner = models.ImageField(upload_to=club_banner_path, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="clubs_created"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "pk"]
+
+    def is_officer(self, user):
+        return self.memberships.filter(user=user, role=ClubMembership.Role.OFFICER).exists()
+
+    def __str__(self):
+        return self.name
+
+
+class ClubMembership(models.Model):
+    class Role(models.TextChoices):
+        MEMBER = "member", "Member"
+        OFFICER = "officer", "Officer"
+
+    club = models.ForeignKey(Club, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="club_memberships")
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.MEMBER)
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["joined_at", "pk"]
+        constraints = [models.UniqueConstraint(fields=["club", "user"], name="unique_club_membership")]
+
+    def __str__(self):
+        return f"{self.user} in {self.club} ({self.role})"
+
+
+@receiver(post_delete, sender=Club)
+def delete_club_banner(sender, instance, using, **kwargs):
+    if instance.banner.name:
+        transaction.on_commit(
+            partial(instance.banner.storage.delete, instance.banner.name), using=using
+        )
