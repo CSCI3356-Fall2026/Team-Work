@@ -434,7 +434,7 @@ class MarketplaceMessagingTests(TestCase):
         conversation = Conversation.objects.get()
 
         self.client.force_login(self.seller)
-        inbox = self.client.get(reverse("message_inbox"))
+        inbox = self.client.get(reverse("message_inbox"), {"tab": "marketplace"})
         self.assertContains(inbox, "Bea Buyer")
         self.assertContains(inbox, "Desk lamp")
         self.assertContains(inbox, "Can I pick it up today?")
@@ -478,6 +478,49 @@ class MarketplaceMessagingTests(TestCase):
         conversation = Conversation.objects.get()
         self.assertIsNone(conversation.listing)
         self.assertEqual(conversation.messages.count(), 1)
+        # It stays a marketplace conversation even without its listing.
+        self.assertTrue(conversation.is_marketplace)
+        inbox = self.client.get(reverse("message_inbox"), {"tab": "marketplace"})
+        self.assertEqual([row["conversation"] for row in inbox.context["conversation_rows"]], [conversation])
+        self.assertContains(inbox, "Listing removed")
+        self.assertEqual(self.client.get(reverse("message_inbox")).context["conversation_rows"], [])
+
+    def test_inbox_tabs_separate_direct_and_marketplace_conversations(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Is the lamp available?"})
+        listing_conversation = Conversation.objects.get()
+        direct = Conversation.objects.create(title="Study group")
+        for user in (self.buyer, self.seller):
+            ConversationMember.objects.create(conversation=direct, user=user)
+        Message.objects.create(conversation=direct, sender=self.buyer, body="See you at O'Neill")
+
+        self.client.force_login(self.seller)
+        default = self.client.get(reverse("message_inbox"))
+        self.assertEqual(default.context["tab"], "messages")
+        self.assertEqual([row["conversation"] for row in default.context["conversation_rows"]], [direct])
+        self.assertContains(default, 'aria-label="Inbox sections"')
+        self.assertContains(default, "?tab=marketplace")
+        self.assertNotContains(default, "Is the lamp available?")
+
+        market = self.client.get(reverse("message_inbox"), {"tab": "marketplace"})
+        self.assertEqual(
+            [row["conversation"] for row in market.context["conversation_rows"]], [listing_conversation]
+        )
+        self.assertNotContains(market, "See you at O&#x27;Neill")
+        self.assertEqual(
+            {item["key"]: item["unread"] for item in market.context["tabs"]},
+            {"messages": 1, "marketplace": 1},
+        )
+
+        # Search stays within the selected tab.
+        searched = self.client.get(reverse("message_inbox"), {"tab": "marketplace", "q": "Neill"})
+        self.assertEqual(searched.context["conversation_rows"], [])
+        self.assertContains(searched, 'name="tab" value="marketplace"')
+
+        # Unknown tab values fall back to direct messages; threads link back to their tab.
+        self.assertEqual(self.client.get(reverse("message_inbox"), {"tab": "bogus"}).context["tab"], "messages")
+        thread = self.client.get(reverse("message_conversation", args=[listing_conversation.pk]))
+        self.assertContains(thread, reverse("message_inbox") + "?tab=marketplace")
 
     def test_get_and_anonymous_requests_are_refused(self):
         self.client.force_login(self.buyer)

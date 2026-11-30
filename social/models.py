@@ -234,6 +234,9 @@ class Conversation(models.Model):
         blank=True,
         related_name="conversations",
     )
+    # True for conversations started from a marketplace listing. Stored separately from
+    # `listing` so the thread stays in the Marketplace inbox tab after the listing is deleted.
+    is_marketplace = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

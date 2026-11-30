@@ -41,8 +41,48 @@
   background: var(--dark);
 }
 
+/* Inbox tabs: direct messages vs. marketplace conversations */
+
+.h-inbox-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--h-border);
+}
+
+.h-inbox-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: -1px;
+  padding: 10px 16px;
+  border-bottom: 3px solid transparent;
+  color: var(--h-muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.h-inbox-tab:hover {
+  color: var(--maroon);
+}
+
+.h-inbox-tab.is-active {
+  border-bottom-color: var(--maroon);
+  color: var(--maroon);
+}
+
+.h-inbox-tab-badge {
+  min-width: 18px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--maroon);
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
 .h-message-search {
-  margin: 12px 0 18px;
+  margin: 18px 0 18px;
 }
 
 .h-message-search label,
