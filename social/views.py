@@ -9,7 +9,7 @@ from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from .locations import CAMPUS_MAP_BOUNDS, CUSTOM_PIN_MIN_DISTANCE_METERS, EVENT_LOCATIONS, LOCATION_ALIASES
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
@@ -968,8 +968,12 @@ def listing_message(request, listing_id):
 def event_map_data(events):
     points = []
     for event in events:
-        location = LOCATION_ALIASES.get(event.location, event.location)
-        coordinates = EVENT_LOCATIONS.get(location)
+        if event.latitude is not None and event.longitude is not None:
+            location = event.location
+            coordinates = [float(event.longitude), float(event.latitude)]
+        else:
+            location = LOCATION_ALIASES.get(event.location, event.location)
+            coordinates = EVENT_LOCATIONS.get(location)
         if coordinates:
             points.append({
                 "title": event.title, "location": location, "description": event.description,
@@ -1059,6 +1063,12 @@ def event_form(request, event_id=None):
         return redirect("event_detail", event_id=saved.pk)
     context = app_context(request, "events")
     context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
+    context["event_pin_settings"] = {
+        "bounds": CAMPUS_MAP_BOUNDS,
+        "presetLocations": EVENT_LOCATIONS,
+        "minDistance": CUSTOM_PIN_MIN_DISTANCE_METERS,
+        "reservedNames": form.reserved_location_names,
+    }
     return render(request, "social/event_form.html", context)
 
 

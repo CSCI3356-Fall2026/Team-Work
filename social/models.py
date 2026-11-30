@@ -359,6 +359,8 @@ class Event(models.Model):
     title = models.CharField(max_length=150)
     starts_at = models.DateTimeField()
     location = models.CharField(max_length=200)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     description = models.TextField(max_length=2000)
     tags = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

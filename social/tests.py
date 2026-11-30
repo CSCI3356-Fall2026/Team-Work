@@ -655,6 +655,61 @@ class EventTests(TestCase):
         response = self.client.post(reverse("event_create"), self.data | {"location": "Unlisted place"})
         self.assertIn("location", response.context["form"].errors)
 
+    def test_custom_pin_requires_campus_coordinates_and_can_be_edited(self):
+        from .models import Event
+
+        create = reverse("event_create")
+        response = self.client.get(create)
+        self.assertEqual(
+            response.context["form"].fields["location"].choices[:2],
+            [("", "Select a location"), ("custom", "Custom Location")],
+        )
+        custom = self.data | {
+            "title": "Custom meetup",
+            "location": "custom",
+            "custom_location_name": "South steps",
+            "latitude": "42.335500",
+            "longitude": "-71.168500",
+        }
+        for reserved in ("  gASSON   Hall  ", "Gasson"):
+            response = self.client.post(create, custom | {"custom_location_name": reserved})
+            self.assertFormError(
+                response.context["form"], "custom_location_name",
+                "Choose a different name. This name is reserved for the location dropdown.",
+            )
+        for latitude in ("42.335796", "42.335896"):
+            response = self.client.post(create, custom | {"latitude": latitude, "longitude": "-71.170446"})
+            self.assertFormError(
+                response.context["form"], "location",
+                "Choose a pin at least 25 meters from Gasson Hall, or select it from the dropdown.",
+            )
+        for invalid in (
+            {"latitude": ""},
+            {"longitude": "-72.000000"},
+            {"custom_location_name": ""},
+        ):
+            response = self.client.post(create, custom | invalid)
+            self.assertTrue(response.context["form"].errors)
+            self.assertFalse(Event.objects.filter(title=custom["title"]).exists())
+
+        response = self.client.post(create, custom)
+        event = Event.objects.get(title=custom["title"])
+        self.assertRedirects(response, reverse("event_detail", args=[event.pk]))
+        self.assertEqual(event.location, "South steps")
+        response = self.client.get(reverse("events"), {"scope": "upcoming", "q": event.title})
+        self.assertEqual(response.context["map_events"][0]["coordinates"], [-71.1685, 42.3355])
+
+        edit = reverse("event_edit", args=[event.pk])
+        form = self.client.get(edit).context["form"]
+        self.assertEqual(form["location"].value(), "custom")
+        self.assertEqual(form["custom_location_name"].value(), "South steps")
+        self.assertRedirects(self.client.post(edit, custom | {"longitude": "-71.169000"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual(float(event.longitude), -71.169)
+        self.assertRedirects(self.client.post(edit, custom | {"location": "Gasson Hall"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual((event.location, event.latitude, event.longitude), ("Gasson Hall", None, None))
+
     def test_map_points_follow_event_locations_and_filters(self):
         from .locations import EVENT_LOCATIONS
         from .models import Club

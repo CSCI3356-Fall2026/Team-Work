@@ -2,7 +2,13 @@ from django import forms
 from django.utils import timezone
 
 from .models import Club, ClubMembership, Event, Listing, Profile
-from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from .locations import (
+    CAMPUS_MAP_BOUNDS,
+    CUSTOM_PIN_MIN_DISTANCE_METERS,
+    EVENT_LOCATIONS,
+    LOCATION_ALIASES,
+    nearby_preset_location,
+)
 
 
 class MultipleImageInput(forms.ClearableFileInput):
@@ -210,16 +216,27 @@ class ProfileForm(forms.ModelForm):
 
 
 class EventForm(forms.ModelForm):
+    CUSTOM_LOCATION = "custom"
     location = forms.ChoiceField(
-        choices=[("", "Select a location")] + [(name, name) for name in EVENT_LOCATIONS],
+        choices=[("", "Select a location"), (CUSTOM_LOCATION, "Custom Location")]
+        + [(name, name) for name in EVENT_LOCATIONS],
         help_text="Choose the meeting point that will appear on the campus map.",
     )
+    custom_location_name = forms.CharField(label="Meeting point name", max_length=200, required=False)
+
+    @property
+    def reserved_location_names(self):
+        return [label for _, label in self.fields["location"].choices] + list(LOCATION_ALIASES)
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         location = self.initial.get("location")
-        if location in LOCATION_ALIASES:
+        if self.instance.latitude is not None and self.instance.longitude is not None:
+            self.initial.update(location=self.CUSTOM_LOCATION, custom_location_name=location)
+        elif location in LOCATION_ALIASES:
             self.initial["location"] = LOCATION_ALIASES[location]
+        elif not location:
+            self.initial["location"] = ""
 
         clubs = Club.objects.none()
         if user is not None and user.is_authenticated:
@@ -236,6 +253,34 @@ class EventForm(forms.ModelForm):
     def clean_club(self):
         return self.cleaned_data["club"] or self.current_host_to_keep
 
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("location") != self.CUSTOM_LOCATION:
+            cleaned.update(latitude=None, longitude=None)
+            return cleaned
+
+        name = cleaned.get("custom_location_name")
+        if not name and "custom_location_name" not in self.errors:
+            self.add_error("custom_location_name", "Enter a name for the meeting point.")
+        elif name and " ".join(name.split()).casefold() in {
+            label.casefold() for label in self.reserved_location_names
+        }:
+            self.add_error("custom_location_name", "Choose a different name. This name is reserved for the location dropdown.")
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        (west, south), (east, north) = CAMPUS_MAP_BOUNDS
+        if latitude is None or longitude is None:
+            self.add_error("location", "Drop a pin on the campus map.")
+        elif not (south <= latitude <= north and west <= longitude <= east):
+            self.add_error("location", "Choose a pin within the campus map.")
+        elif preset := nearby_preset_location(longitude, latitude):
+            self.add_error(
+                "location",
+                f"Choose a pin at least {CUSTOM_PIN_MIN_DISTANCE_METERS} meters from {preset}, or select it from the dropdown.",
+            )
+        if "location" not in self.errors and "custom_location_name" not in self.errors:
+            cleaned["location"] = name
+        return cleaned
+
     tags = forms.MultipleChoiceField(
         choices=[(interest, interest) for interest in Profile.INTERESTS],
         widget=forms.CheckboxSelectMultiple,
@@ -246,9 +291,11 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ["title", "starts_at", "location", "category", "club", "description", "tags"]
+        fields = ["title", "starts_at", "location", "custom_location_name", "latitude", "longitude", "category", "club", "description", "tags"]
         labels = {"starts_at": "Date and time", "club": "Host club"}
         widgets = {
+            "latitude": forms.HiddenInput(),
+            "longitude": forms.HiddenInput(),
             "starts_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
             "description": forms.Textarea(attrs={"rows": 5}),
         }

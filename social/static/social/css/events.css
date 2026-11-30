@@ -28,6 +28,18 @@
 .e-map-panel { margin-top: 32px; padding: 0; min-width: 0; }
 .e-map { height: clamp(320px, 55vh, 560px); width: 100%; border-radius: 10px; overflow: hidden; background: #ede9e2; }
 .e-map:focus-within { outline: 2px solid var(--maroon); outline-offset: 3px; }
+.e-pin-dialog {
+  width: min(680px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px;
+  border: 1px solid var(--h-border);
+  border-radius: 12px;
+  color: var(--h-text);
+}
+.e-pin-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+.e-pin-dialog .e-map { height: clamp(180px, 40vh, 360px); }
+.e-pin-dialog .maplibregl-canvas { cursor: crosshair; }
+.e-pin-dialog .m-field { margin-top: 14px; }
 .e-filter { position: relative; }
 
 .e-filter-tooltip {

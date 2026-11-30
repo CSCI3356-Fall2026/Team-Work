@@ -1,5 +1,7 @@
 """Curated event meeting points (longitude, latitude), approximately at entrances."""
 
+from math import asin, cos, radians, sin, sqrt
+
 EVENT_LOCATIONS = {
     "Gasson Hall": (-71.17044578574028, 42.335796304386086),
     "Stokes Lawn": (-71.17045330941065, 42.33420406880544),
@@ -17,3 +19,21 @@ EVENT_LOCATIONS = {
 
 # Recognize common names used before locations became a dropdown.
 LOCATION_ALIASES = {"Gasson": "Gasson Hall", "Library": "O'Neill Library"}
+CAMPUS_MAP_BOUNDS = ((-71.181, 42.326), (-71.14, 42.347))
+CUSTOM_PIN_MIN_DISTANCE_METERS = 25
+
+
+def nearby_preset_location(longitude, latitude):
+    """Return the nearest preset within the custom pin exclusion radius."""
+    lng, lat = radians(longitude), radians(latitude)
+    nearest = None
+    min_distance = CUSTOM_PIN_MIN_DISTANCE_METERS
+    for name, (preset_lng, preset_lat) in EVENT_LOCATIONS.items():
+        other_lng, other_lat = radians(preset_lng), radians(preset_lat)
+        haversine = sin((other_lat - lat) / 2) ** 2 + (
+            cos(lat) * cos(other_lat) * sin((other_lng - lng) / 2) ** 2
+        )
+        distance = 2 * 6_371_008.8 * asin(sqrt(haversine))
+        if distance < min_distance:
+            nearest, min_distance = name, distance
+    return nearest
