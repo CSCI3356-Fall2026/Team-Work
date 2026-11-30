@@ -746,10 +746,22 @@ def _clean_message_body(request):
     return body, None
 
 
+INBOX_TABS = ("messages", "marketplace")
+
+
+def _inbox_tab(conversation):
+    return "marketplace" if conversation.is_marketplace else "messages"
+
+
 @login_required
 def message_inbox(request):
     query = request.GET.get("q", "").strip()[:100]
-    conversations = _conversation_queryset(request.user)
+    tab = request.GET.get("tab", "messages")
+    if tab not in INBOX_TABS:
+        tab = "messages"
+    conversations = _conversation_queryset(request.user).filter(
+        is_marketplace=(tab == "marketplace")
+    )
     if query:
         matching_messages = Message.objects.filter(
             conversation__memberships__user=request.user,
@@ -767,6 +779,13 @@ def message_inbox(request):
         )
 
     unread_counts = dict(unread_messages(request.user).values("conversation_id").annotate(total=Count("pk")).values_list("conversation_id", "total"))
+    # Unread totals per tab, so each tab header can show its own badge.
+    tab_unread = dict(
+        unread_messages(request.user)
+        .values("conversation__is_marketplace")
+        .annotate(total=Count("pk"))
+        .values_list("conversation__is_marketplace", "total")
+    )
     conversation_rows = [
         {
             "conversation": conversation,
@@ -785,7 +804,15 @@ def message_inbox(request):
         reverse=True,
     )
     context = app_context(request, "message_inbox")
-    context.update({"query": query, "conversation_rows": conversation_rows})
+    context.update({
+        "query": query,
+        "conversation_rows": conversation_rows,
+        "tab": tab,
+        "tabs": [
+            {"key": "messages", "label": "Messages", "unread": tab_unread.get(False, 0)},
+            {"key": "marketplace", "label": "Marketplace", "unread": tab_unread.get(True, 0)},
+        ],
+    })
     return render(request, "social/messages.html", context)
 
 
@@ -899,6 +926,7 @@ def message_conversation(request, conversation_id):
             listing and (not listing.is_sold or listing.seller_id == request.user.pk)
         ),
         "thread_messages": thread_messages,
+        "inbox_tab": _inbox_tab(conversation),
     })
     return render(request, "social/conversation.html", context)
 
@@ -923,7 +951,7 @@ def listing_message(request, listing_id):
     with transaction.atomic():
         conversation = _listing_conversation(listing, request.user)
         if conversation is None:
-            conversation = Conversation.objects.create(listing=listing)
+            conversation = Conversation.objects.create(listing=listing, is_marketplace=True)
             ConversationMember.objects.bulk_create([
                 ConversationMember(conversation=conversation, user=request.user),
                 ConversationMember(conversation=conversation, user=listing.seller),
