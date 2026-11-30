@@ -9,12 +9,13 @@
   <div><h2>Make plans on the Heights</h2><p class="m-muted">Find campus events, make your own, and let your friends know you're going.</p></div>
   <a class="m-button" href="{% url 'event_create' %}">+ Create event</a>
 </div>
-<nav class="m-categories" aria-label="Event filters">
-  <a href="?scope=suggested&amp;q={{ query|urlencode }}" {% if scope == 'suggested' %}aria-current="page"{% endif %}>Suggested for you</a>
-  <a href="?scope=upcoming&amp;q={{ query|urlencode }}" {% if scope == 'upcoming' %}aria-current="page"{% endif %}>Upcoming</a>
-  <a href="?scope=mine&amp;q={{ query|urlencode }}" {% if scope == 'mine' %}aria-current="page"{% endif %}>My events</a>
-  <a href="?scope=rsvped&amp;q={{ query|urlencode }}" {% if scope == 'rsvped' %}aria-current="page"{% endif %}>Going &amp; interested</a>
-  <a href="?scope=past&amp;q={{ query|urlencode }}" {% if scope == 'past' %}aria-current="page"{% endif %}>Past events</a>
+<nav class="m-categories e-filters" aria-label="Event filters">
+  {% for value, filter in event_filters.items %}
+    <div class="e-filter">
+      <a href="?scope={{ value }}&amp;q={{ query|urlencode }}" aria-describedby="event-filter-{{ value }}" {% if scope == value %}aria-current="page"{% endif %}>{{ filter.0 }}</a>
+      <span class="e-filter-tooltip" id="event-filter-{{ value }}" role="tooltip">{{ filter.1 }}</span>
+    </div>
+  {% endfor %}
 </nav>
 {% if scope == 'suggested' %}
   <p class="m-muted">{% if interests %}Upcoming events matching your interests: {{ interests|join:", " }}.{% else %}Add interests to your profile to get event suggestions.{% endif %} <a href="{% url 'profile_edit' %}">Edit interests</a></p>

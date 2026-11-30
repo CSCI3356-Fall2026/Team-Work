@@ -680,6 +680,32 @@ class EventTests(TestCase):
         updated = self.client.get(reverse("events"), {"scope": "upcoming"})
         self.assertEqual(updated.context["map_events"][0]["coordinates"], EVENT_LOCATIONS["Cleveland Circle"])
 
+    def test_club_events_scope_includes_member_and_officer_clubs(self):
+        from .models import Club, ClubMembership, Event
+
+        for name, role in (
+            ("Member Club", ClubMembership.Role.MEMBER),
+            ("Officer Club", ClubMembership.Role.OFFICER),
+            ("Other Club", None),
+        ):
+            club = Club.objects.create(name=name, category=Club.Category.SPORTS)
+            if role:
+                ClubMembership.objects.create(club=club, user=self.host, role=role)
+            Event.objects.create(
+                organizer=self.student, club=club, title=name, starts_at=self.event.starts_at,
+                location=self.event.location, description="Club meetup.",
+            )
+
+        url = reverse("events")
+        response = self.client.get(url, {"scope": "clubs"})
+        expected = ["Member Club", "Officer Club"]
+        self.assertContains(response, 'aria-current="page">My club events</a>')
+        self.assertEqual([event.title for event in response.context["events"]], expected)
+        self.assertEqual([point["title"] for point in response.context["map_events"]], expected)
+
+        searched = self.client.get(url, {"scope": "clubs", "q": "Officer"})
+        self.assertEqual([event.title for event in searched.context["events"]], ["Officer Club"])
+
     def test_create_read_update_delete_and_feed(self):
         from .models import Event, EventRSVP
         response = self.client.post(reverse("event_create"), self.data | {"title": "Study night"})

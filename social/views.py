@@ -995,14 +995,25 @@ def events(request):
     profile.save(update_fields=["events_seen_at"])
     context = app_context(request, "events")
     query = request.GET.get("q", "").strip()[:150]
+    filters = {
+        "suggested": ("Suggested for you", "Upcoming events that match the interests on your profile."),
+        "upcoming": ("Upcoming", "All events that have yet to start."),
+        "mine": ("My events", "Events you created, including events you created for a club."),
+        "rsvped": ("Going & interested", "Events you marked Going or Interested."),
+        "clubs": ("My club events", "Events hosted by clubs where you’re a member or officer."),
+        "past": ("Past events", "Events whose scheduled start time has passed."),
+    }
     scope = request.GET.get("scope", "suggested")
-    if scope not in {"suggested", "upcoming", "mine", "rsvped", "past"}:
+    if scope not in filters:
         scope = "suggested"
     items = event_queryset()
     if scope == "mine":
         items = items.filter(organizer=request.user)
     elif scope == "rsvped":
         items = items.filter(rsvps__user=request.user, rsvps__status__in=["going", "interested"])
+    elif scope == "clubs":
+        memberships = ClubMembership.objects.filter(user=request.user).values("club_id")
+        items = items.filter(club_id__in=memberships)
     elif scope == "past":
         items = items.filter(starts_at__lt=timezone.now()).order_by("-starts_at", "-pk")
     else:
@@ -1017,6 +1028,7 @@ def events(request):
     if query:
         items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
     context["map_events"] = event_map_data(items)
+    context["event_filters"] = filters
     context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
     return render(request, "social/events.html", context)
 

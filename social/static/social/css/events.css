@@ -28,3 +28,36 @@
 .e-map-panel { margin-top: 32px; padding: 0; min-width: 0; }
 .e-map { height: clamp(320px, 55vh, 560px); width: 100%; border-radius: 10px; overflow: hidden; background: #ede9e2; }
 .e-map:focus-within { outline: 2px solid var(--maroon); outline-offset: 3px; }
+.e-filter { position: relative; }
+
+.e-filter-tooltip {
+  position: absolute;
+  z-index: 11;
+  bottom: 100%;
+  left: 0;
+  width: max-content;
+  max-width: 190px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--h-text);
+  color: white;
+  font-size: 12px;
+  line-height: 1.4;
+  visibility: hidden;
+}
+
+.e-filter:last-child .e-filter-tooltip {
+  left: auto;
+  right: 0;
+}
+
+.e-filter:hover .e-filter-tooltip,
+.e-filter a:focus-visible + .e-filter-tooltip {
+  visibility: visible;
+}
+
+@media (max-width: 760px) {
+  .e-filters { position: relative; }
+  .e-filter { position: static; }
+  .e-filter:last-child .e-filter-tooltip { left: 0; right: auto; }
+}
