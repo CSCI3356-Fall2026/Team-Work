@@ -1,4 +1,5 @@
 import tempfile
+from datetime import timedelta
 from io import BytesIO
 from shutil import rmtree
 
@@ -969,6 +970,103 @@ class ClubTests(TestCase):
 
     def url(self, name, *args):
         return reverse(name, args=args or [self.club.pk])
+
+    def test_directory_lists_counts_and_combines_filters(self):
+        from .models import Club, ClubMembership
+        music = Club.objects.create(name="Chamber Music", category="arts", description="We play outdoors.")
+        other_sports = Club.objects.create(name="Trail Runners", category="sports", description="We run outdoors.")
+        ClubMembership.objects.create(club=music, user=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.student)
+        self.club.tags = ["Outdoors"]
+        self.club.save(update_fields=["tags"])
+
+        directory = reverse("communities")
+        response = self.client.get(directory)
+        self.assertTemplateUsed(response, "social/clubs_base.html")
+        self.assertContains(response, f'href="{reverse("club_create")}"')
+        self.assertContains(response, f'href="{self.url("club_detail")}"')
+        self.assertContains(response, "2 members")
+        self.assertEqual(list(response.context["clubs"]), [music, self.club, other_sports])
+
+        narrowed = self.client.get(directory, {"q": "outdoors", "category": "sports", "scope": "mine"})
+        self.assertEqual(list(narrowed.context["clubs"]), [self.club])
+        self.assertContains(narrowed, "2 members")
+        self.assertContains(narrowed, 'aria-current="page">My clubs')
+
+        self.client.logout()
+        self.assertRedirects(self.client.get(directory), f'{reverse("landing")}?next={directory}')
+
+    def test_club_directory_pagination_preserves_filters(self):
+        from .models import Club, ClubMembership
+        for number in range(13):
+            club = Club.objects.create(name=f"Hiking Group {number:02}", category="sports")
+            ClubMembership.objects.create(club=club, user=self.officer)
+        filters = {"q": "Hiking", "category": "sports", "scope": "mine"}
+        directory = reverse("communities")
+        first_page = self.client.get(directory, filters)
+        self.assertEqual(len(first_page.context["clubs"]), 12)
+        self.assertContains(first_page, 'q=Hiking&amp;category=sports&amp;scope=mine&amp;p=2')
+        second_page = self.client.get(directory, filters | {"p": "2"})
+        self.assertEqual([club.name for club in second_page.context["clubs"]], ["Hiking Group 11", "Hiking Group 12"])
+        self.assertContains(second_page, "Page 2 of 2")
+
+    def test_clubs_and_officer_labels_appear_on_self_and_person_profiles(self):
+        from .models import Club, ClubMembership
+        chess = Club.objects.create(**self.data)
+        ClubMembership.objects.create(club=chess, user=self.officer)
+        for route, args in (("profile", []), ("person_profile", [self.officer.pk])):
+            if args:
+                self.client.force_login(self.student)
+            response = self.client.get(reverse(route, args=args))
+            self.assertContains(response, f'href="{self.url("club_detail")}"')
+            self.assertContains(response, f'href="{self.url("club_detail", chess.pk)}"')
+            self.assertContains(response, "<strong>Hiking Club</strong><small>Officer</small>", html=True)
+            self.assertContains(response, "<strong>Chess Club</strong>", html=True)
+            self.assertNotContains(response, "<strong>Chess Club</strong><small>Officer</small>", html=True)
+        self.assertNotContains(response, self.officer.email)
+
+    def test_event_host_choices_enforce_officer_role_and_render_link(self):
+        from .models import Club, ClubMembership, Event
+        chess = Club.objects.create(**self.data)
+        ClubMembership.objects.create(club=chess, user=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.student)
+        data = {
+            "title": "Sunset hike", "location": "Stokes Lawn", "description": "Meet on campus.",
+            "starts_at": timezone.localtime(timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"),
+        }
+        create = reverse("event_create")
+        response = self.client.get(create)
+        self.assertContains(response, 'name="club"')
+        self.assertQuerySetEqual(response.context["form"].fields["club"].queryset, [self.club])
+        self.assertIn("club", self.client.post(create, data | {"club": chess.pk}).context["form"].errors)
+        self.client.force_login(self.student)
+        self.assertIn("club", self.client.post(create, data | {"club": self.club.pk}).context["form"].errors)
+        self.assertFalse(Event.objects.exists())
+
+        self.client.force_login(self.officer)
+        response = self.client.post(create, data | {"club": self.club.pk})
+        event = Event.objects.get()
+        self.assertEqual(event.club, self.club)
+        detail = reverse("event_detail", args=[event.pk])
+        self.assertRedirects(response, detail)
+        host_link = f'<a href="{self.url("club_detail")}">Hiking Club</a>'
+        self.assertContains(self.client.get(detail), f"<dd>{host_link}</dd>", html=True)
+        self.assertContains(self.client.get(reverse("events"), {"scope": "upcoming"}), f"Hosted by {host_link}")
+
+        edit = reverse("event_edit", args=[event.pk])
+        self.assertEqual(self.client.get(edit).context["form"]["club"].value(), self.club.pk)
+        self.club.memberships.filter(user=self.officer).update(role=ClubMembership.Role.MEMBER)
+        self.assertContains(self.client.get(edit), "Keep current host (Hiking Club)")
+        self.assertIn("club", self.client.post(edit, data | {"club": self.club.pk}).context["form"].errors)
+        self.assertRedirects(self.client.post(edit, data | {"club": ""}), detail)
+        event.refresh_from_db()
+        self.assertEqual(event.club, self.club)
+
+        self.club.memberships.filter(user=self.officer).update(role=ClubMembership.Role.OFFICER)
+        self.assertRedirects(self.client.post(edit, data | {"club": ""}), detail)
+        event.refresh_from_db()
+        self.assertIsNone(event.club)
+        self.assertContains(self.client.get(detail), "<dd>Olive Officer</dd>", html=True)
 
     def test_create_makes_creator_officer(self):
         from .models import Club

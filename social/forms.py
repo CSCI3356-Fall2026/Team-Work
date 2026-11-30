@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Club, Event, Listing, Profile
+from .models import Club, ClubMembership, Event, Listing, Profile
 from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
 
 
@@ -215,12 +215,26 @@ class EventForm(forms.ModelForm):
         help_text="Choose the meeting point that will appear on the campus map.",
     )
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         location = self.initial.get("location")
         if location in LOCATION_ALIASES:
             self.initial["location"] = LOCATION_ALIASES[location]
 
+        clubs = Club.objects.none()
+        if user is not None and user.is_authenticated:
+            clubs = Club.objects.filter(memberships__user=user, memberships__role=ClubMembership.Role.OFFICER)
+        self.fields["club"].queryset = clubs
+        self.fields["club"].empty_label = "No club"
+
+        self.current_host_to_keep = None
+        if self.instance.club_id and not clubs.filter(pk=self.instance.club_id).exists():
+            self.current_host_to_keep = self.instance.club
+            self.initial["club"] = None
+            self.fields["club"].empty_label = f"Keep current host ({self.current_host_to_keep.name})"
+
+    def clean_club(self):
+        return self.cleaned_data["club"] or self.current_host_to_keep
 
     tags = forms.MultipleChoiceField(
         choices=[(interest, interest) for interest in Profile.INTERESTS],
@@ -232,14 +246,15 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ["title", "starts_at", "location", "category", "description", "tags"]
-        labels = {"starts_at": "Date and time"}
+        fields = ["title", "starts_at", "location", "category", "club", "description", "tags"]
+        labels = {"starts_at": "Date and time", "club": "Host club"}
         widgets = {
             "starts_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
             "description": forms.Textarea(attrs={"rows": 5}),
         }
         help_texts = {
             "starts_at": "Boston time (America/New_York).",
+            "club": "Optional. You can select a club where you are an officer.",
             "description": "Tell students what to expect. Up to 2,000 characters. Add hashtags like #GoEagles to help students find your event.",
         }
 

@@ -7,7 +7,7 @@
     {% if event.organizer_id == user.pk %}
     <section class="e-owner" aria-label="Manage your event"><strong>You host this event</strong><div class="m-actions"><a class="m-button" href="{% url 'event_edit' event.pk %}">Edit event</a><a class="m-button m-button-light" href="{% url 'event_delete' event.pk %}">Delete event</a></div></section>
     {% endif %}
-    <dl class="e-facts"><dt>When</dt><dd>{{ event.starts_at|date:"l, F j, Y · g:i A" }}<br><small>Boston time (America/New_York)</small></dd><dt>Where</dt><dd>{{ event.location }}</dd><dt>Hosted by</dt><dd>{{ event.organizer.get_full_name|default:"BC student" }}</dd></dl>
+    <dl class="e-facts"><dt>When</dt><dd>{{ event.starts_at|date:"l, F j, Y · g:i A" }}<br><small>Boston time (America/New_York)</small></dd><dt>Where</dt><dd>{{ event.location }}</dd><dt>Hosted by</dt><dd>{% include "social/includes/event_host.html" %}</dd></dl>
     {% include "social/includes/event_tags.html" %}
     <h3>About this event</h3><div class="m-description">{{ event.description|linebreaksbr }}</div>
   </article>

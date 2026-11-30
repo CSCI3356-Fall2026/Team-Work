@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
 from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
@@ -462,6 +462,7 @@ def profile_context(person, is_self, can_see_private):
         "profile_name": name,
         "profile_initials": "".join(word[0] for word in name.split()[:2]).upper(),
         "profile": person.profile,
+        "club_memberships": person.club_memberships.select_related("club").order_by("club__name", "club_id"),
         "is_self": is_self,
         "can_see_private": can_see_private,
         "posts": feed_posts().filter(author=person)[:5] if can_see_private else [],
@@ -950,7 +951,7 @@ def event_map_data(events):
 
 # Events and RSVPs: all students can browse; only the organizer can manage an event.
 def event_queryset():
-    return Event.objects.select_related("organizer").annotate(
+    return Event.objects.select_related("organizer", "club").annotate(
         going_count=Count("rsvps", filter=Q(rsvps__status=EventRSVP.Status.GOING))
     ).order_by("starts_at", "pk")
 
@@ -1005,7 +1006,7 @@ def event_detail(request, event_id):
 @require_http_methods(["GET", "POST"])
 def event_form(request, event_id=None):
     event = get_object_or_404(Event, pk=event_id, organizer=request.user) if event_id else None
-    form = EventForm(request.POST if request.method == "POST" else None, instance=event)
+    form = EventForm(request.POST if request.method == "POST" else None, instance=event, user=request.user)
     if request.method == "POST" and form.is_valid():
         saved = form.save(commit=False)
         saved.organizer = request.user
@@ -1119,6 +1120,37 @@ def shuttle_data(request):
 
 
 # --- Clubs ---
+@login_required
+@require_http_methods(["GET"])
+def clubs(request):
+    query = request.GET.get("q", "").strip()[:150]
+    category = request.GET.get("category", "")
+    my_clubs = request.GET.get("scope") == "mine"
+    directory = Club.objects.annotate(member_count=Count("memberships")).order_by("name", "pk")
+    if query:
+        directory = directory.filter(
+            Q(name__icontains=query) | Q(description__icontains=query)
+            | Q(meeting_info__icontains=query) | Q(tags__icontains=query)
+        )
+    if category in Club.Category.values:
+        directory = directory.filter(category=category)
+    else:
+        category = ""
+    if my_clubs:
+        directory = directory.filter(Exists(ClubMembership.objects.filter(club_id=OuterRef("pk"), user=request.user)))
+
+    context = app_context(request, "communities")
+    context.update({
+        "clubs": Paginator(directory, 12).get_page(request.GET.get("p")),
+        "query": query,
+        "category": category,
+        "categories": Club.Category.choices,
+        "my_clubs": my_clubs,
+        "scope": "mine" if my_clubs else "",
+    })
+    return render(request, "social/clubs.html", context)
+
+
 # Any student can join a club; only its officers can edit it, delete it, or change roles.
 def officer_club(user, club_id):
     return get_object_or_404(
