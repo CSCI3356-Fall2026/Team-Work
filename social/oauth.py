@@ -17,6 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .models import Profile
 
 def fail(request, message):
+    print("OAUTH FAILURE:", message)
     messages.error(request, message)
     return redirect("landing")
 
@@ -64,7 +65,13 @@ def google_callback(request):
         subject = claims["sub"]
         if not isinstance(subject, str) or not subject or len(subject) > 128:
             raise ValueError("Invalid subject")
-    except (requests.RequestException, GoogleAuthError, ValueError, KeyError, TypeError, AttributeError):
+    except (requests.RequestException, GoogleAuthError, ValueError, KeyError, TypeError, AttributeError) as e:
+        if settings.DEBUG:
+            print("GOOGLE OAUTH ERROR:", type(e).__name__)
+            if isinstance(e, requests.RequestException):
+                print("HTTP STATUS:", e.response.status_code if e.response is not None else "Unavailable")
+            else:
+                print(str(e))
         return fail(request, "Google sign-in could not be verified. Please try again.")
     # Google's immutable subject identifies accounts; never link by email alone.
     user, created = get_user_model().objects.get_or_create(username="google_" + subject, defaults={"email": email})
