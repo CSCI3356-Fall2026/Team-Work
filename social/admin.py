@@ -1,5 +1,7 @@
 from django.contrib import admin
 from .models import (
+    Club,
+    ClubMembership,
     Profile,
     Post,
     PostImage,
@@ -84,3 +86,18 @@ class ConnectionAdmin(admin.ModelAdmin):
     search_fields = ("from_user__email", "to_user__email")
     list_filter = ("status",)
     readonly_fields = ("created_at", "accepted_at")
+
+
+class ClubMembershipInline(admin.TabularInline):
+    model = ClubMembership
+    extra = 0
+    readonly_fields = ("joined_at",)
+
+
+@admin.register(Club)
+class ClubAdmin(admin.ModelAdmin):
+    list_display = ("name", "category", "created_by", "created_at")
+    search_fields = ("name", "description", "created_by__email")
+    list_filter = ("category",)
+    readonly_fields = ("created_at", "updated_at")
+    inlines = [ClubMembershipInline]
