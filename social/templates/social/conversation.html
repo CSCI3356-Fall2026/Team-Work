@@ -4,10 +4,10 @@
 
 {% block app_content %}
   <section class="h-card h-messaging h-thread">
-    <a class="h-back-link" href="{% url 'message_inbox' %}">← Back to messages</a>
+    <a class="h-back-link" href="{% url 'message_inbox' %}?tab={{ inbox_tab }}">← Back to {% if inbox_tab == "marketplace" %}marketplace messages{% else %}messages{% endif %}</a>
     <div class="h-thread-heading">
       <div>
-        <span class="h-eyebrow">{% if members|length > 2 %}GROUP CONVERSATION{% elif listing %}MARKETPLACE MESSAGE{% else %}DIRECT MESSAGE{% endif %}</span>
+        <span class="h-eyebrow">{% if members|length > 2 %}GROUP CONVERSATION{% elif conversation.is_marketplace %}MARKETPLACE MESSAGE{% else %}DIRECT MESSAGE{% endif %}</span>
         <h2>{{ title }}</h2>
         <p>
           {% for member in members %}

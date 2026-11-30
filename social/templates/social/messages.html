@@ -12,12 +12,24 @@
       <a class="h-message-button" href="{% url 'new_conversation' %}">New message</a>
     </div>
 
+    <nav class="h-inbox-tabs" aria-label="Inbox sections">
+      {% for item in tabs %}
+        <a class="h-inbox-tab{% if item.key == tab %} is-active{% endif %}"
+           href="{% url 'message_inbox' %}?tab={{ item.key }}"
+           {% if item.key == tab %}aria-current="page"{% endif %}>
+          {{ item.label }}
+          {% if item.unread %}<span class="h-inbox-tab-badge" aria-label="{{ item.unread }} unread">{{ item.unread }}</span>{% endif %}
+        </a>
+      {% endfor %}
+    </nav>
+
     <form class="h-message-search" method="get" action="{% url 'message_inbox' %}">
-      <label for="message-search">Search messages and conversations</label>
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <label for="message-search">Search {% if tab == "marketplace" %}marketplace conversations{% else %}messages and conversations{% endif %}</label>
       <div>
-        <input id="message-search" type="search" name="q" value="{{ query }}" placeholder="Search by message, title, or email">
+        <input id="message-search" type="search" name="q" value="{{ query }}" placeholder="{% if tab == "marketplace" %}Search by message, listing, or email{% else %}Search by message, title, or email{% endif %}">
         <button type="submit">Search</button>
-        {% if query %}<a href="{% url 'message_inbox' %}">Clear</a>{% endif %}
+        {% if query %}<a href="{% url 'message_inbox' %}?tab={{ tab }}">Clear</a>{% endif %}
       </div>
     </form>
 
@@ -26,7 +38,7 @@
         <a class="h-conversation-row" href="{% url 'message_conversation' row.conversation.pk %}">
           <span class="h-conversation-avatar" aria-hidden="true">{{ row.title|slice:":1"|upper }}</span>
           <span class="h-conversation-copy">
-            <strong>{{ row.title }}{% if row.conversation.listing %} <em class="h-conversation-tag">{{ row.conversation.listing.title|truncatechars:40 }}</em>{% endif %}</strong>
+            <strong>{{ row.title }}{% if row.conversation.listing %} <em class="h-conversation-tag">{{ row.conversation.listing.title|truncatechars:40 }}</em>{% elif row.conversation.is_marketplace %} <em class="h-conversation-tag">Listing removed</em>{% endif %}</strong>
             <span>
               {% if row.last_message %}
                 {{ row.last_message.sender.get_full_name|default:row.last_message.sender.email }}:
@@ -47,6 +59,10 @@
           {% if query %}
             <h3>No matching conversations</h3>
             <p>Try a different search, or clear the search to see your inbox.</p>
+          {% elif tab == "marketplace" %}
+            <h3>No marketplace conversations yet</h3>
+            <p>When you message a seller, or a buyer messages you about one of your listings, it will show up here.</p>
+            <a class="h-message-button" href="{% url 'marketplace' %}">Browse the marketplace</a>
           {% else %}
             <h3>Your inbox is quiet</h3>
             <p>Start a conversation with one or more campus members.</p>
