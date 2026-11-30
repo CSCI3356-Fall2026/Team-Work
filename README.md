@@ -2,7 +2,7 @@
 
 A Django project with a screenshot-inspired landing page and Google OAuth sign-in restricted to verified Boston College Google Workspace accounts (`@bc.edu`). Credentials are entered on Google’s website; this app does not collect passwords.
 
-All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections supports friend requests, Profile supports student profiles, and Events supports event management and RSVPs. Communities & Clubs currently shows placeholder content.
+All campus pages require login. Home supports feed posts, Marketplace supports student listings, and Messages supports private and group conversations. Connections supports friend requests, Profile supports student profiles, and Events supports event management and RSVPs. Clubs & Communities supports club pages, membership, and officer roles (the club directory is still in progress; see **Clubs & Communities** below).
 
 ## Run locally
 
@@ -38,7 +38,7 @@ Browser ──► campusconnect/urls.py ──► social/urls.py ──► socia
 | --- | --- |
 | `campusconnect/` | Project configuration: `settings.py` (installed apps, SQLite database, media paths, `LOGIN_URL`), the root `urls.py`, and the ASGI/WSGI entry points. The root URLconf mounts the admin at `/admin/`, delegates everything else to `social.urls`, and serves `/media/` only when `DEBUG=True`. |
 | `social/` | The one Django app, which holds all features. |
-| `social/urls.py` | Maps every route to a view. Placeholder pages (connections, communities, events, profile) and Home share one generic `page` view. |
+| `social/urls.py` | Maps every route to a view. Home and the `communities/` directory (still a placeholder) share one generic `page` view. |
 | `social/views.py` | Function-based views for the feed, marketplace, and messaging. All campus views use `@login_required`. Views that change data use `@require_POST` or `@require_http_methods`, and multi-step writes run inside `transaction.atomic`. |
 | `social/oauth.py` | Google OAuth sign-in, the callback, and sign-out. `views.py` re-exports these views, so `urls.py` references them all through `views`. |
 | `social/forms.py` | `PostForm` (supports uploading multiple images), `CommentForm`, and the `ListingForm` ModelForm, including the image type, size, and dimension checks. |
@@ -63,11 +63,14 @@ User ─1:N─ Listing                 (marketplace items; seller = User)
 Listing ─1:N─ Conversation         (optional link; SET_NULL so threads survive deletion)
 Conversation ─1:N─ ConversationMember ─N:1─ User
 Conversation ─1:N─ Message ─N:1─ User (sender)
+Club ─1:N─ ClubMembership ─N:1─ User   (role: member or officer)
+Club ─1:N─ Event                  (optional host club; SET_NULL so events survive deletion)
 ```
 
 - **Feed:** `Post`, `PostImage`, and `Comment` back the Home page.
 - **Marketplace:** `Listing` stores the title, price, category, description, photo, seller, and sold status. Only the seller can edit it, mark it sold, or delete it.
 - **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
+- **Clubs:** `Club` stores the name (unique, case-insensitive), category, description, interest tags, meeting info, contact email, and an optional banner. `ClubMembership` links a `User` to a `Club` with a `role` of `member` or `officer`. `Event.club` is an optional link to the host club. See **Clubs & Communities** below.
 
 ### Templates
 
@@ -77,8 +80,12 @@ base.html                    shared <html>/<head> document shell
 └── app_base.html            signed-in layout: sidebar navigation + content area
     ├── home.html            feed (uses includes/post_card.html)
     ├── messages.html, conversation.html, new_conversation.html
-    └── marketplace_base.html   marketplace header, search, and category filters
-        ├── marketplace.html, listing_detail.html, listing_form.html
+    ├── marketplace_base.html   marketplace header, search, and category filters
+    │   └── marketplace.html, listing_detail.html, listing_form.html
+    └── clubs_base.html      loads marketplace, events, profile, and clubs CSS
+        ├── club_detail.html (uses includes/club_member.html, includes/event_card.html)
+        ├── club_form.html, club_confirm_delete.html
+        └── TODO: clubs.html  club directory
 ```
 
 The view helper `app_context` supplies each signed-in page with its title, heading, and intro text, and marks the active sidebar item.
@@ -171,6 +178,57 @@ conversation by entering one or more registered campus account email addresses
 separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
+
+## Clubs & Communities
+
+Students can start a club, join or leave clubs, and run them as officers. All club
+code lives under `# --- Clubs ---` at the bottom of `social/views.py` and
+`social/tests.py`, with routes under `communities/` in `social/urls.py`.
+
+### Routes
+
+| URL | Name | Method | Who |
+| --- | --- | --- | --- |
+| `communities/` | `communities` | GET | TODO: club directory (still the placeholder `page` view) |
+| `communities/new/` | `club_create` | GET/POST | Any student; the creator becomes the first officer |
+| `communities/<club_id>/` | `club_detail` | GET | Any student |
+| `communities/<club_id>/edit/` | `club_edit` | GET/POST | Officers |
+| `communities/<club_id>/delete/` | `club_delete` | GET confirm, POST delete | Officers |
+| `communities/<club_id>/join/` | `club_join` | POST | Any student; joining twice does nothing |
+| `communities/<club_id>/leave/` | `club_leave` | POST | Members and officers |
+| `communities/<club_id>/members/<user_id>/role/` | `club_member_role` | POST `role=officer` or `role=member` | Officers |
+
+### Rules
+
+- Officer-only views look the club up with `officer_club(user, club_id)`, which
+  returns a 404 for anyone else, the same way events and listings hide edit pages from non-owners.
+- A club always has at least one officer. The last officer cannot leave or be made a
+  member (`is_last_officer`); they must promote someone first or delete the club.
+- Deleting a club deletes its memberships and banner, but keeps its events with `club` cleared.
+- `ClubForm` limits tags to `Profile.INTERESTS` (six at most) and validates banners
+  with the same `validate_photo` check as listings. A replaced banner is deleted
+  after the transaction commits.
+
+### Useful lookups
+
+- A user's clubs: `user.club_memberships.select_related("club")`; each row has `club` and `role`.
+- A club's members: `club.memberships`; officers are `club.memberships.filter(role=ClubMembership.Role.OFFICER)`.
+- Is someone an officer: `club.is_officer(user)`.
+- A club's events: `club.events`. The `Event.club` field and its migration (`0014_clubs`) already exist.
+
+### TODO
+
+- [ ] **Club directory** at `communities/`: replace the placeholder with a view and
+  `clubs.html` (extending `clubs_base.html`) that lists club cards with member
+  counts, search, a category filter, a "My clubs" filter, pagination, and a
+  "Start a club" link to `club_create`. Remove the `communities` entry from the generic `page` view.
+- [ ] **Clubs on profiles**: show each person's clubs, with officer roles marked, on
+  `profile.html` and person profiles.
+- [ ] **Host club on events**: add an optional club dropdown to `EventForm` limited
+  to clubs where the user is an officer, and show "Hosted by <club>" with a link on
+  `event_detail.html` and `includes/event_card.html`. No migration is needed.
+- [ ] Tests for the items above, in `ClubTests` or a new class under `# --- Clubs ---`.
+- [ ] Update this section and the summary at the top of the README when done.
 
 ## Events campus map
 

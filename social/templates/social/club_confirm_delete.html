@@ -1,0 +1,8 @@
+{% extends "social/clubs_base.html" %}
+{% block app_content %}
+<section class="h-card m-form-card">
+  <h2>Delete this club?</h2><p><strong>{{ club.name }}</strong></p>
+  <p class="m-muted">This permanently removes the club and its member list. Events it hosted stay on Campus Events but are no longer linked to the club. This cannot be undone.</p>
+  <form method="post">{% csrf_token %}<div class="m-actions"><button class="m-button" type="submit">Yes, delete club</button><a class="m-button m-button-light" href="{% url 'club_detail' club.pk %}">Cancel — keep club</a></div></form>
+</section>
+{% endblock %}

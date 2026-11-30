@@ -1,0 +1,5 @@
+.cl-banner { display: block; width: 100%; height: clamp(140px, 22vw, 240px); object-fit: cover; border-radius: 12px; margin-bottom: 24px; }
+.cl-members { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
+.cl-member { flex-wrap: wrap; padding: 10px 12px; box-shadow: none; }
+.cl-member form { margin: 0; }
+.cl-member .m-button { padding: 6px 12px; font-size: 12px; }
