@@ -657,14 +657,23 @@ class EventTests(TestCase):
 
     def test_map_points_follow_event_locations_and_filters(self):
         from .locations import EVENT_LOCATIONS
+        from .models import Club
+
         response = self.client.get(reverse("events"), {"scope": "upcoming"})
         point = response.context["map_events"][0]
         self.assertEqual(point["description"], self.event.description)
+        self.assertIsNone(point["club_name"])
         self.assertEqual(point["coordinates"], EVENT_LOCATIONS["Stokes Lawn"])
         self.assertEqual(point["url"], reverse("event_detail", args=[self.event.pk]))
         self.assertContains(response, 'id="campus-map-events"')
+        club = Club.objects.create(name="Campus Outdoors Club", category=Club.Category.SPORTS)
+        self.event.club = club
+        self.event.save(update_fields=["club"])
         home = self.client.get(reverse("home"))
         self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
+        self.assertEqual(home.context["map_events"][0]["club_name"], club.name)
+        hosted = self.client.get(reverse("events"), {"scope": "upcoming"})
+        self.assertEqual(hosted.context["map_events"][0]["club_name"], club.name)
         filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})
         self.assertEqual(filtered.context["map_events"], [])
         self.client.post(reverse("event_edit", args=[self.event.pk]), self.data | {"location": "Cleveland Circle"})

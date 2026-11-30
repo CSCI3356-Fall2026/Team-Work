@@ -973,6 +973,7 @@ def event_map_data(events):
         if coordinates:
             points.append({
                 "title": event.title, "location": location, "description": event.description,
+                "club_name": event.club.name if event.club_id else None,
                 "coordinates": coordinates,
                 "starts_at": timezone.localtime(event.starts_at).strftime("%a, %b %d · %I:%M %p"),
                 "url": reverse("event_detail", args=[event.pk]),

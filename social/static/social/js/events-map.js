@@ -53,7 +53,15 @@ try {
       const action = document.createElement('span');
       action.className = 'h-map-event-action';
       action.textContent = 'View event';
-      link.append(title, time, description, action);
+      link.append(title, time);
+      if (event.club_name) {
+        const host = document.createElement('small');
+        const label = document.createElement('strong');
+        label.textContent = `Hosted by ${event.club_name}`;
+        host.append(label);
+        link.append(host);
+      }
+      link.append(description, action);
       slide.replaceChildren(link);
       counter.textContent = `${activeIndex + 1} of ${events.length}`;
     };
