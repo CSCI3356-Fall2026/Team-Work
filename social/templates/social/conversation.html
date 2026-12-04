@@ -1,6 +1,15 @@
 {% extends "social/app_base.html" %}
+{% load l10n static %}
 
 {% block title %}{{ title }}{% endblock %}
+
+{% block extra_css %}
+  {{ block.super }}
+  {% if conversation.is_marketplace %}
+    <link rel="stylesheet" href="{% static 'social/css/events.css' %}?v=3">
+    <link rel="stylesheet" href="{% static 'social/vendor/maplibre/maplibre-gl.css' %}">
+  {% endif %}
+{% endblock %}
 
 {% block app_content %}
   <section class="h-card h-messaging h-thread">
@@ -38,18 +47,55 @@
             <strong>{{ message.sender.get_full_name|default:message.sender.email }}</strong>
             <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"M j, Y · g:i A" }}</time>
           </div>
-          <p>{{ message.body|linebreaksbr }}</p>
+          {% if message.body %}<p>{{ message.body|linebreaksbr }}</p>{% endif %}
+          {% if message.has_meetup_pin %}
+            <a class="h-meetup-pin" href="https://www.google.com/maps/search/?api=1&amp;query={{ message.latitude|unlocalize }},{{ message.longitude|unlocalize }}"
+               data-latitude="{{ message.latitude|unlocalize }}" data-longitude="{{ message.longitude|unlocalize }}">View meetup pin</a>
+          {% endif %}
         </article>
       {% empty %}
         <p class="h-message-empty">No messages in this conversation yet.</p>
       {% endfor %}
     </div>
 
-    <form class="h-reply-form" method="post">
+    <form class="h-reply-form" id="reply-form" method="post">
       {% csrf_token %}
       <label for="reply-body">Write a reply</label>
-      <textarea id="reply-body" name="body" rows="3" maxlength="4000" required></textarea>
-      <button class="h-message-button" type="submit">Send</button>
+      {{ reply_form.body }}
+      {% if conversation.is_marketplace %}
+        {{ reply_form.latitude }}{{ reply_form.longitude }}
+        <p class="h-meetup-status" id="meetup-pin-attachment" role="status" hidden></p>
+      {% endif %}
+      <div class="h-reply-actions">
+        {% if conversation.is_marketplace %}
+          <div class="h-meetup-actions" id="meetup-pin-actions" hidden>
+            <button class="h-message-button h-message-button-light" id="meetup-pin-open" type="button">Add meetup pin</button>
+            <span id="meetup-pin-remove-action" hidden><button class="h-message-button h-message-button-light" id="meetup-pin-remove" type="button">Remove pin</button></span>
+          </div>
+        {% endif %}
+        <button class="h-message-button" type="submit">Send</button>
+      </div>
     </form>
+    {% if conversation.is_marketplace %}
+      <dialog class="e-pin-dialog h-meetup-dialog" id="meetup-pin-dialog" aria-labelledby="meetup-pin-title" aria-describedby="meetup-pin-status">
+        <h2 id="meetup-pin-title">Choose a meetup spot</h2>
+        <p id="meetup-pin-status" role="status"></p>
+        <div class="e-map" id="meetup-pin-map" role="region" aria-label="Campus map"></div>
+        <div class="h-meetup-actions h-meetup-dialog-actions">
+          <div class="h-meetup-actions" id="meetup-pin-picker-actions">
+            <button class="h-message-button" id="meetup-pin-confirm" type="button" disabled>Attach pin</button>
+            <button class="h-message-button h-message-button-light" id="meetup-pin-center" type="button" disabled>Use map center</button>
+          </div>
+          <div class="h-meetup-actions" id="meetup-pin-viewer-actions" hidden>
+            <a class="h-message-button h-message-button-light" id="meetup-pin-directions" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+          </div>
+          <form method="dialog"><button class="h-message-button h-message-button-light" type="submit">Close map</button></form>
+        </div>
+      </dialog>
+    {% endif %}
   </section>
+  {% if conversation.is_marketplace %}
+    {{ campus_map_bounds|json_script:"meetup-pin-bounds" }}
+    <script type="module" src="{% static 'social/js/marketplace-pin-picker.js' %}"></script>
+  {% endif %}
 {% endblock %}

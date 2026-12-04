@@ -1,12 +1,12 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Club, ClubMembership, Event, Listing, Profile
+from .models import Club, ClubMembership, Event, Listing, Message, Profile
 from .locations import (
-    CAMPUS_MAP_BOUNDS,
     CUSTOM_PIN_MIN_DISTANCE_METERS,
     EVENT_LOCATIONS,
     LOCATION_ALIASES,
+    is_within_campus_map,
     nearby_preset_location,
 )
 
@@ -135,6 +135,40 @@ def validate_photo(photo):
     if photo.image.width * photo.image.height > 20_000_000:
         raise forms.ValidationError("The photo must be 20 megapixels or smaller.")
     return photo
+
+
+class MessageReplyForm(forms.Form):
+    body = forms.CharField(
+        required=False,
+        max_length=Message.MAX_BODY_LENGTH,
+        widget=forms.Textarea(attrs={"id": "reply-body", "rows": 3}),
+        error_messages={"max_length": "Messages must be 4,000 characters or fewer."},
+    )
+    latitude = forms.DecimalField(required=False, max_digits=9, decimal_places=6, widget=forms.HiddenInput)
+    longitude = forms.DecimalField(required=False, max_digits=9, decimal_places=6, widget=forms.HiddenInput)
+
+    def __init__(self, *args, allow_meetup_pin=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.allow_meetup_pin = allow_meetup_pin
+        if not allow_meetup_pin:
+            self.fields["body"].widget.attrs["required"] = True
+
+    def clean(self):
+        cleaned = super().clean()
+        if "latitude" in self.errors or "longitude" in self.errors:
+            return cleaned
+
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        if latitude is None and longitude is None:
+            if not cleaned.get("body") and "body" not in self.errors:
+                self.add_error("body", "Write a message before sending.")
+            return cleaned
+
+        if not self.allow_meetup_pin:
+            self.add_error(None, "Meetup pins are available in marketplace conversations.")
+        elif latitude is None or longitude is None or not is_within_campus_map(longitude, latitude):
+            self.add_error(None, "Choose a pin within the campus map.")
+        return cleaned
 
 
 def class_year_choices():
@@ -267,10 +301,9 @@ class EventForm(forms.ModelForm):
         }:
             self.add_error("custom_location_name", "Choose a different name. This name is reserved for the location dropdown.")
         latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
-        (west, south), (east, north) = CAMPUS_MAP_BOUNDS
         if latitude is None or longitude is None:
             self.add_error("location", "Drop a pin on the campus map.")
-        elif not (south <= latitude <= north and west <= longitude <= east):
+        elif not is_within_campus_map(longitude, latitude):
             self.add_error("location", "Choose a pin within the campus map.")
         elif preset := nearby_preset_location(longitude, latitude):
             self.add_error(

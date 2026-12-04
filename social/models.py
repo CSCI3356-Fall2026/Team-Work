@@ -1,12 +1,14 @@
+from datetime import timedelta
 from functools import partial
 from uuid import uuid4
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
-from django.db.models import F, Q
+from django.db.models import Case, Exists, F, Q, Value, When
 from django.db.models.signals import post_delete
 from django.dispatch import receiver
+from django.utils import timezone
 
 from .tags import extract_hashtags
 
@@ -167,6 +169,27 @@ class Comment(models.Model):
         return f"Comment {self.pk} on post {self.post_id}"
 
 
+class CommentReplyCooldown(models.Model):
+    SECONDS = 15
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_submitted_at = models.DateTimeField()
+
+    @classmethod
+    def claim(cls, user):
+        """Claim the interval inside the transaction that saves the submission."""
+        now = timezone.now()
+        if cls.objects.filter(
+            user=user, last_submitted_at__lte=now - timedelta(seconds=cls.SECONDS),
+        ).update(last_submitted_at=now):
+            return True
+
+        _, created = cls.objects.get_or_create(
+            user=user, defaults={"last_submitted_at": now},
+        )
+        return created
+
+
 @receiver(post_delete, sender=PostImage)
 def delete_post_image_file(sender, instance, using, **kwargs):
     if instance.image.name:
@@ -213,6 +236,58 @@ class Listing(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class ListingPostingCooldown(models.Model):
+    MINUTES = 5
+    DAILY_LIMIT = 4
+    COOLDOWN_ERROR = f"Wait {MINUTES} minutes between marketplace listings."
+    DAILY_LIMIT_ERROR = f"You can post up to {DAILY_LIMIT} marketplace listings per day."
+
+    seller = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_posted_at = models.DateTimeField()
+    posting_date = models.DateField(null=True)
+    daily_count = models.PositiveSmallIntegerField(default=0)
+
+    @classmethod
+    def claim(cls, seller):
+        """Reserve a listing slot in the publishing transaction, or return an error."""
+        now = timezone.now()
+        today = timezone.localdate(now, timezone.get_default_timezone())
+        cutoff = now - timedelta(minutes=cls.MINUTES)
+        listings = Listing.objects.filter(seller=seller)
+        recent_listings = listings.filter(created_at__gt=cutoff)
+        cooldowns = cls.objects.filter(seller=seller)
+
+        if cooldowns.filter(
+            ~Exists(recent_listings), last_posted_at__lte=cutoff,
+        ).exclude(posting_date=today, daily_count__gte=cls.DAILY_LIMIT).update(
+            last_posted_at=now,
+            posting_date=today,
+            daily_count=Case(
+                When(posting_date=today, then=F("daily_count") + 1),
+                default=Value(1),
+            ),
+        ):
+            return None
+
+        cooldown = cooldowns.first()
+        if cooldown is not None:
+            if cooldown.posting_date == today and cooldown.daily_count >= cls.DAILY_LIMIT:
+                return cls.DAILY_LIMIT_ERROR
+            return cls.COOLDOWN_ERROR
+
+        daily_count = listings.filter(created_at__date=today).count()
+        if daily_count >= cls.DAILY_LIMIT:
+            return cls.DAILY_LIMIT_ERROR
+        if recent_listings.exists():
+            return cls.COOLDOWN_ERROR
+
+        _, created = cls.objects.get_or_create(
+            seller=seller,
+            defaults={"last_posted_at": now, "posting_date": today, "daily_count": daily_count + 1},
+        )
+        return None if created else cls.COOLDOWN_ERROR
 
 
 @receiver(post_delete, sender=Listing)
@@ -273,6 +348,8 @@ class ConversationMember(models.Model):
 
 
 class Message(models.Model):
+    MAX_BODY_LENGTH = 4000
+
     conversation = models.ForeignKey(
         Conversation,
         on_delete=models.CASCADE,
@@ -283,11 +360,26 @@ class Message(models.Model):
         on_delete=models.CASCADE,
         related_name="sent_messages",
     )
-    body = models.CharField(max_length=4000)
+    body = models.CharField(max_length=MAX_BODY_LENGTH, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ["created_at", "pk"]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(latitude__isnull=True, longitude__isnull=True)
+                    | Q(latitude__isnull=False, longitude__isnull=False)
+                ),
+                name="message_has_both_pin_coordinates",
+            ),
+        ]
+
+    @property
+    def has_meetup_pin(self):
+        return self.latitude is not None and self.longitude is not None
 
     def __str__(self):
         return f"Message from {self.sender} in {self.conversation}"

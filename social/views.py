@@ -17,23 +17,31 @@ from django.http import JsonResponse
 from .shuttles import get_routes, get_arrivals
 import requests
 
-from .forms import ClubForm, EventForm, CommentForm, ListingForm, PostForm, ProfileForm
+from .forms import ClubForm, EventForm, CommentForm, ListingForm, MessageReplyForm, PostForm, ProfileForm
 from .models import (
     Club,
     ClubMembership,
     Event,
     EventRSVP,
     Comment,
+    CommentReplyCooldown,
     Connection,
     Conversation,
     ConversationMember,
     Listing,
+    ListingPostingCooldown,
     Message,
     Post,
     PostImage,
     Profile,
 )
 from .oauth import google_login, google_callback, sign_out
+
+
+COMMENT_REPLY_COOLDOWN_ERROR = (
+    f"Wait {CommentReplyCooldown.SECONDS} seconds between comments and replies."
+)
+
 
 def landing(request):
     return render(request, "social/landing.html")
@@ -291,19 +299,21 @@ def add_comment(request, post_id):
     post = get_object_or_404(Post, pk=post_id)
     form = CommentForm(request.POST)
 
-    if form.is_valid():
+    if not form.is_valid():
+        messages.error(request, "Enter a comment between 1 and 1,000 characters.")
+        return redirect("home")
+
+    with transaction.atomic():
+        if not CommentReplyCooldown.claim(request.user):
+            messages.error(request, COMMENT_REPLY_COOLDOWN_ERROR)
+            return redirect("home")
         Comment.objects.create(
             post=post,
             author=request.user,
             body=form.cleaned_data["body"],
         )
-        messages.success(request, "Your comment was added.")
-    else:
-        messages.error(
-            request,
-            "Enter a comment between 1 and 1,000 characters.",
-        )
 
+    messages.success(request, "Your comment was added.")
     return redirect("home")
 
 
@@ -373,15 +383,19 @@ def listing_form(request, listing_id=None):
             storage = item.photo.storage
             try:
                 with transaction.atomic():
-                    item.save()
-                    if old_photo and old_photo != item.photo.name:
-                        transaction.on_commit(lambda: storage.delete(old_photo))
+                    posting_error = None if listing else ListingPostingCooldown.claim(request.user)
+                    if posting_error is None:
+                        item.save()
+                        if old_photo and old_photo != item.photo.name:
+                            transaction.on_commit(lambda: storage.delete(old_photo))
             except Exception:
                 if item.photo.name != old_photo and item.photo._committed:
                     storage.delete(item.photo.name)
                 raise
-            messages.success(request, "Your listing was updated." if listing else "Your listing was posted.")
-            return redirect("listing_detail", listing_id=item.pk)
+            if posting_error is None:
+                messages.success(request, "Your listing was updated." if listing else "Your listing was posted.")
+                return redirect("listing_detail", listing_id=item.pk)
+            messages.warning(request, f"{posting_error} Choose your photo again when you retry.")
     context = app_context(request, "marketplace")
     context.update({"title": "Eagle Exchange", "form": form, "listing": listing})
     return render(request, "social/listing_form.html", context)
@@ -689,7 +703,7 @@ def connection_remove(request, user_id):
 # Messaging
 # ---------------------------------------------------------------------------
 
-MESSAGE_MAX_LENGTH = 4000
+MESSAGE_MAX_LENGTH = Message.MAX_BODY_LENGTH
 
 
 def unread_messages(user):
@@ -898,17 +912,25 @@ def message_conversation(request, conversation_id):
         _conversation_queryset(request.user),
         pk=conversation_id,
     )
+    reply_form = MessageReplyForm(
+        request.POST if request.method == "POST" else None,
+        allow_meetup_pin=conversation.is_marketplace,
+    )
     if request.method == "POST":
-        body, error = _clean_message_body(request)
-        if error:
-            messages.error(request, error)
+        if reply_form.is_valid():
+            with transaction.atomic():
+                if CommentReplyCooldown.claim(request.user):
+                    Message.objects.create(
+                        conversation=conversation,
+                        sender=request.user,
+                        **reply_form.cleaned_data,
+                    )
+                    return redirect("message_conversation", conversation_id=conversation.pk)
+            messages.error(request, COMMENT_REPLY_COOLDOWN_ERROR)
         else:
-            Message.objects.create(
-                conversation=conversation,
-                sender=request.user,
-                body=body,
-            )
-            return redirect("message_conversation", conversation_id=conversation.pk)
+            for field_errors in reply_form.errors.values():
+                for error in field_errors:
+                    messages.error(request, error)
 
     # Mark only messages loaded for this response; a concurrent new message stays unread.
     thread_messages = list(conversation.messages.select_related("sender").order_by("created_at", "pk"))
@@ -930,6 +952,8 @@ def message_conversation(request, conversation_id):
         ),
         "thread_messages": thread_messages,
         "inbox_tab": _inbox_tab(conversation),
+        "reply_form": reply_form,
+        "campus_map_bounds": CAMPUS_MAP_BOUNDS,
     })
     return render(request, "social/conversation.html", context)
 

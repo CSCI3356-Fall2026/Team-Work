@@ -1,6 +1,5 @@
-import { LngLat, Map, Marker, NavigationControl, setWorkerUrl } from '../vendor/maplibre/maplibre-gl.mjs';
-
-setWorkerUrl(new URL('../vendor/maplibre/maplibre-gl-worker.mjs', import.meta.url).href);
+import { LngLat, Marker } from '../vendor/maplibre/maplibre-gl.mjs';
+import { createCampusPinMap } from './campus-pin-map.js';
 
 const form = document.getElementById('event-form');
 const location = form.elements.location;
@@ -47,14 +46,7 @@ function openPicker() {
     const existingPin = latitude.value && longitude.value
       ? [Number(longitude.value), Number(latitude.value)]
       : null;
-    map = new Map({
-      container: 'event-pin-map',
-      style: 'https://tiles.openfreemap.org/styles/liberty',
-      center: existingPin || [-71.1685, 42.3355],
-      zoom: 16,
-      maxBounds: bounds,
-    });
-    map.addControl(new NavigationControl());
+    map = createCampusPinMap('event-pin-map', bounds, existingPin || undefined);
     map.on('click', (event) => placePin(event.lngLat));
     map.on('load', () => {
       centerButton.disabled = false;

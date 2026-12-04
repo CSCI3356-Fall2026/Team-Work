@@ -1,17 +1,31 @@
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
+from decimal import Decimal
 from io import BytesIO
 from shutil import rmtree
+from unittest.mock import patch
 
 from PIL import Image
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .forms import class_year_choices
-from .models import Connection, Conversation, ConversationMember, Listing, Message, Profile
+from .models import (
+    Comment,
+    CommentReplyCooldown,
+    Connection,
+    Conversation,
+    ConversationMember,
+    Listing,
+    ListingPostingCooldown,
+    Message,
+    Post,
+    Profile,
+)
 
 
 def photo():
@@ -24,6 +38,60 @@ def complete_profile(user):
     return Profile.objects.create(
         user=user, class_year=class_year_choices()[0][0], major="Biology", completed_at=timezone.now()
     )
+
+
+class CommentReplyCooldownTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.author = users.create_user(username="author", email="author@bc.edu")
+        self.other_user = users.create_user(username="other", email="other@bc.edu")
+        complete_profile(self.author)
+        complete_profile(self.other_user)
+        self.post = Post.objects.create(author=self.other_user, body="Study group")
+        conversation = Conversation.objects.create(title="Study group")
+        for user in (self.author, self.other_user):
+            ConversationMember.objects.create(conversation=conversation, user=user)
+        self.comment_url = reverse("add_comment", args=[self.post.pk])
+        self.reply_url = reverse("message_conversation", args=[conversation.pk])
+        self.client.force_login(self.author)
+
+    def test_comment_blocks_reply_until_the_cooldown_expires(self):
+        self.client.post(self.comment_url, {"body": "Count me in"})
+        original_time = CommentReplyCooldown.objects.get(user=self.author).last_submitted_at
+
+        response = self.client.post(self.reply_url, {"body": "Where should we meet?"})
+
+        self.assertContains(response, "Wait 15 seconds between comments and replies.")
+        self.assertContains(response, "Where should we meet?</textarea>")
+        self.assertFalse(Message.objects.exists())
+        self.assertEqual(
+            CommentReplyCooldown.objects.get(user=self.author).last_submitted_at,
+            original_time,
+        )
+
+        CommentReplyCooldown.objects.filter(user=self.author).update(
+            last_submitted_at=timezone.now() - timedelta(seconds=15),
+        )
+        response = self.client.post(self.reply_url, {"body": "Where should we meet?"})
+
+        self.assertRedirects(response, self.reply_url)
+        self.assertEqual(Message.objects.get().body, "Where should we meet?")
+
+    def test_reply_blocks_comment_for_the_same_account(self):
+        self.client.post(self.reply_url, {"body": "See you at the library"})
+
+        response = self.client.post(self.comment_url, {"body": "See you there"})
+
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertIn(
+            "Wait 15 seconds between comments and replies.",
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
+        self.assertFalse(Comment.objects.exists())
+
+        self.client.force_login(self.other_user)
+        self.client.post(self.comment_url, {"body": "Bring your notes"})
+        self.assertEqual(Comment.objects.get().author, self.other_user)
 
 
 class MarketplaceTests(TestCase):
@@ -77,6 +145,70 @@ class MarketplaceTests(TestCase):
         for text in [item.photo.url, "$10.25", self.data["description"], "Sam"]:
             self.assertContains(response, text)
         self.assertNotContains(response, "Mark as sold")
+
+    def test_listing_cooldown_survives_deletion_and_expires(self):
+        create_url = reverse("listing_create")
+        self.client.post(create_url, self.data | {"photo": photo()})
+        item = Listing.objects.get()
+        self.client.post(reverse("listing_delete", args=[item.pk]))
+
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+        self.assertContains(response, 'value="Desk lamp"')
+        self.assertFalse(Listing.objects.exists())
+
+        ListingPostingCooldown.objects.filter(seller=self.seller).update(
+            last_posted_at=timezone.now() - timedelta(minutes=5),
+        )
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertRedirects(response, reverse("listing_detail", args=[Listing.objects.get().pk]))
+
+    def test_existing_listing_limits_its_seller_but_can_be_edited(self):
+        item = self.listing()
+        create_url = reverse("listing_create")
+
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+        self.assertEqual(Listing.objects.count(), 1)
+        response = self.client.post(reverse("listing_edit", args=[item.pk]), self.data | {"title": "Updated lamp"})
+        self.assertRedirects(response, reverse("listing_detail", args=[item.pk]))
+
+        self.client.force_login(self.buyer)
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+        new_listing = Listing.objects.get(seller=self.buyer)
+        self.assertRedirects(response, reverse("listing_detail", args=[new_listing.pk]))
+
+    def test_daily_listing_limit_resets_at_midnight(self):
+        create_url = reverse("listing_create")
+        start = timezone.make_aware(datetime(2026, 12, 4, 23, 42))
+
+        with patch("social.models.timezone.now", return_value=start) as now:
+            for minutes in (0, 5, 10, 15):
+                now.return_value = start + timedelta(minutes=minutes)
+                response = self.client.post(create_url, self.data | {"photo": photo()})
+                self.assertEqual(response.status_code, 302)
+
+            self.assertEqual(Listing.objects.filter(seller=self.seller).count(), 4)
+            item = Listing.objects.filter(seller=self.seller).last()
+            self.client.post(reverse("listing_delete", args=[item.pk]))
+
+            now.return_value = start + timedelta(minutes=17)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertContains(response, "You can post up to 4 marketplace listings per day.")
+
+            now.return_value = start + timedelta(minutes=18)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+
+            now.return_value = start + timedelta(minutes=20)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertEqual(response.status_code, 302)
+            cooldown = ListingPostingCooldown.objects.get(seller=self.seller)
+            self.assertEqual(cooldown.daily_count, 1)
+            self.assertEqual(cooldown.posting_date, timezone.localdate(now.return_value))
 
     def test_newest_first_and_description_search(self):
         older = self.listing()
@@ -448,6 +580,65 @@ class MarketplaceMessagingTests(TestCase):
         self.assertContains(thread, "$10.25")
         self.client.post(thread_url, {"body": "Sure, 5pm at Gasson?"})
         self.assertEqual(conversation.messages.last().sender, self.seller)
+
+    def test_buyer_can_share_a_meetup_pin_and_seller_can_open_it(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Can I pick it up today?"})
+        conversation = Conversation.objects.get()
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+        pin = {"latitude": "42.335796", "longitude": "-71.170446"}
+
+        response = self.client.post(thread_url, pin)
+
+        self.assertRedirects(response, thread_url)
+        message = conversation.messages.last()
+        self.assertEqual((message.sender, message.body), (self.buyer, ""))
+        self.assertEqual(message.latitude, Decimal("42.335796"))
+        self.assertEqual(message.longitude, Decimal("-71.170446"))
+
+        self.client.force_login(self.seller)
+        inbox = self.client.get(reverse("message_inbox"), {"tab": "marketplace"})
+        self.assertContains(inbox, "Shared a meetup pin")
+        self.assertContains(inbox, "2 unread")
+        thread = self.client.get(thread_url)
+        self.assertContains(thread, "View meetup pin")
+        self.assertContains(thread, 'data-longitude="-71.170446"')
+        self.assertContains(thread, "Add meetup pin")
+
+        response = self.client.post(thread_url, pin | {"body": "Meet here at 5."})
+        self.assertRedirects(response, thread_url)
+        self.assertEqual(conversation.messages.last().body, "Meet here at 5.")
+
+        self.client.force_login(self.other_buyer)
+        self.assertEqual(self.client.get(thread_url).status_code, 404)
+        self.assertEqual(self.client.post(thread_url, pin).status_code, 404)
+
+    def test_meetup_pin_requires_valid_campus_coordinates(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Still available?"})
+        conversation = Conversation.objects.get()
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+
+        for pin in (
+            {"latitude": "42.335796"},
+            {"latitude": "40.700000", "longitude": "-71.170446"},
+        ):
+            with self.subTest(pin=pin):
+                response = self.client.post(thread_url, pin | {"body": "Meet here."})
+                self.assertContains(response, "Choose a pin within the campus map.")
+        self.assertEqual(conversation.messages.count(), 1)
+
+    def test_direct_conversation_cannot_send_a_meetup_pin(self):
+        self.client.force_login(self.buyer)
+        conversation = Conversation.objects.create(title="Direct conversation")
+        ConversationMember.objects.create(conversation=conversation, user=self.buyer)
+        ConversationMember.objects.create(conversation=conversation, user=self.seller)
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+
+        self.assertNotContains(self.client.get(thread_url), "Add meetup pin")
+        response = self.client.post(thread_url, {"latitude": "42.335796", "longitude": "-71.170446"})
+        self.assertContains(response, "Meetup pins are available in marketplace conversations.")
+        self.assertFalse(conversation.messages.exists())
 
     def test_seller_cannot_message_themselves(self):
         self.client.force_login(self.seller)
