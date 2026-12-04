@@ -1,5 +1,6 @@
-"""Curated event meeting points (longitude, latitude), approximately at entrances."""
+"""Campus map bounds and curated meeting points (longitude, latitude)."""
 
+from decimal import Decimal
 from math import asin, cos, radians, sin, sqrt
 
 EVENT_LOCATIONS = {
@@ -21,6 +22,14 @@ EVENT_LOCATIONS = {
 LOCATION_ALIASES = {"Gasson": "Gasson Hall", "Library": "O'Neill Library"}
 CAMPUS_MAP_BOUNDS = ((-71.181, 42.326), (-71.14, 42.347))
 CUSTOM_PIN_MIN_DISTANCE_METERS = 25
+
+
+def is_within_campus_map(longitude, latitude):
+    (west, south), (east, north) = CAMPUS_MAP_BOUNDS
+    return (
+        Decimal(str(west)) <= longitude <= Decimal(str(east))
+        and Decimal(str(south)) <= latitude <= Decimal(str(north))
+    )
 
 
 def nearby_preset_location(longitude, latitude):

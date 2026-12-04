@@ -329,8 +329,54 @@
   border-top: 1px solid var(--h-border);
 }
 
-.h-reply-form .h-message-button {
-  justify-self: end;
+.h-reply-actions,
+.h-meetup-actions:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.h-reply-actions > .h-message-button {
+  margin-left: auto;
+}
+
+.h-message-button-light {
+  border: 1px solid var(--h-border);
+  background: #fff;
+  color: var(--maroon);
+}
+
+.h-message-button-light:hover {
+  background: #f6f0ec;
+}
+
+.h-meetup-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.h-meetup-dialog-actions {
+  margin-top: 12px;
+}
+
+.h-meetup-dialog.h-meetup-preview .maplibregl-canvas {
+  cursor: grab;
+}
+
+.h-meetup-pin {
+  display: inline-block;
+  margin-top: 8px;
+  color: var(--maroon);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.h-meetup-status {
+  margin: 0;
+  color: var(--h-muted);
+  font-size: 12px;
 }
 
 
