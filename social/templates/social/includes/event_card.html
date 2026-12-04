@@ -1,16 +1,94 @@
-<article class="h-card h-post" aria-labelledby="event-{{ event.pk }}-title">
-  <p class="h-eyebrow">Campus event · {{ event.going_count }} going</p>
-  <h2 id="event-{{ event.pk }}-title"><a href="{% url 'event_detail' event.pk %}">{{ event.title }}</a></h2>
-  <p><strong>{{ event.starts_at|date:"D, M j, Y · g:i A" }}</strong> · Boston time</p>
-  <p>{{ event.location }}</p>
-  <p>{{ event.description|truncatechars:160 }}</p>
-  <p class="h-feature-note">Hosted by {% include "social/includes/event_host.html" %}</p>
-  {% include "social/includes/event_tags.html" %}
-  <div class="e-actions">
-    <a href="{% url 'event_detail' event.pk %}">View event &amp; RSVP</a>
-    {% if event.organizer_id == user.pk %}
-      <a href="{% url 'event_edit' event.pk %}">Edit event</a>
-      <a href="{% url 'event_delete' event.pk %}">Delete event</a>
-    {% endif %}
-  </div>
+
+<article class="h-card h-event-post">
+
+    <div class="h-event-header">
+        <div class="h-event-icon">
+            <svg viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="5" width="18" height="16" rx="2"/>
+                <path d="M16 3v4M8 3v4M3 10h18"/>
+            </svg>
+        </div>
+
+        <div class="h-event-heading">
+            <span class="h-event-label">Campus Event</span>
+            <span class="h-event-host">
+                Hosted by {{ event.organizer.get_full_name|default:event.organizer.username }}
+            </span>
+        </div>
+
+        {% if event.organizer == request.user %}
+        <details class="h-event-menu">
+            <summary aria-label="Event options">⋯</summary>
+            <div class="h-event-menu-options">
+                <a href="{% url 'event_edit' event.pk %}">
+                    Edit event
+                </a>
+                <a href="{% url 'event_delete' event.pk %}">
+                    Delete event
+                </a>
+            </div>
+        </details>
+        {% endif %}
+    </div>
+
+    <div class="h-event-main">
+        <div class="h-event-date">
+            <span class="h-event-month">
+                {{ event.starts_at|date:"M" }}
+            </span>
+            <strong>{{ event.starts_at|date:"d" }}</strong>
+            <span class="h-event-day">
+                {{ event.starts_at|date:"D" }}
+            </span>
+        </div>
+
+        <div class="h-event-info">
+            <h2>{{ event.title }}</h2>
+
+            <div class="h-event-meta">
+                <svg viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.8">
+                    <circle cx="12" cy="12" r="9"/>
+                    <path d="M12 7v5l3 2"/>
+                </svg>
+                <span>
+                    {{ event.starts_at|date:"l, g:i A" }}
+                    · Boston time
+                </span>
+            </div>
+
+            <div class="h-event-meta">
+                <svg viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="1.8">
+                    <path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/>
+                    <circle cx="12" cy="10" r="2.5"/>
+                </svg>
+                <span>{{ event.location }}</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="h-event-description">
+        {{ event.description|linebreaksbr }}
+    </div>
+
+    <div class="h-event-tags">
+        {% for tag in event.tags %}
+            <span>{{ tag }}</span>
+        {% endfor %}
+    </div>
+
+    <div class="h-event-footer">
+        <span class="h-event-attendance">
+            {{ event.going_count }} going
+        </span>
+
+        <a class="h-event-rsvp"
+           href="{% url 'event_detail' event.pk %}">
+            View event &amp; RSVP
+        </a>
+    </div>
+
 </article>
