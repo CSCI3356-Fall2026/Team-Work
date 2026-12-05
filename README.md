@@ -105,7 +105,7 @@ Event ─1:N─ EventRSVP ─N:1─ User    (one RSVP per user and event)
 
 - **Feed:** `Post`, `PostImage`, and `Comment` back the Home page.
 - **Marketplace:** `Listing` stores the title, price, category, description, photo, seller, and sold status. Only the seller can edit it, mark it sold, or delete it.
-- **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
+- **Messaging:** a `Conversation` has members through `ConversationMember`, so direct and group threads share one model, and it holds `Message` rows. A conversation started from a listing keeps a nullable link to that listing and sets `is_marketplace=True`; the flag stays set if the listing is later deleted, so the thread stays in the Marketplace inbox tab. The view helpers `_conversation_queryset` and `_listing_conversation` restrict users to conversations they belong to and reuse the existing buyer–seller thread for a listing.
 - **Clubs:** `Club` stores the name (unique, case-insensitive), category, description, interest tags, meeting info, contact email, and an optional banner. `ClubMembership` links a `User` to a `Club` with a `role` of `member` or `officer`. `Event.club` is an optional link to the host club. See **Clubs & Communities** below.
 
 ### Templates
@@ -129,6 +129,7 @@ The view helper `app_context` supplies each signed-in page with its title, headi
 ### Storage
 
 - **Database:** SQLite at `db.sqlite3`. The schema lives in `social/migrations/`, so run `python manage.py migrate` after pulling.
+- **Migration conflicts:** when two branches each add a migration with the same number, `migrate` fails with "Conflicting migrations detected; multiple leaf nodes". Pages may then crash with errors like `no such column`. Run `python manage.py makemigrations --merge`, commit the generated merge file, and run `migrate` again. `0015_merge_0014_clubs_0014_conversation_is_marketplace` is an example.
 - **Uploaded media:** post images and listing photos are saved under `MEDIA_ROOT` (`media/`) and served at `/media/` only in development. When a listing's photo is replaced or the listing is deleted, the old file is removed after the database transaction commits, so a rolled-back write never deletes a photo that is still in use.
 - **Production:** configure a production database, persistent media storage, and static asset serving together with the deployment settings below.
 
@@ -216,6 +217,12 @@ conversation by entering one or more registered campus account email addresses
 separated by commas; an optional title names group conversations. Conversations
 started from a marketplace listing show the item at the top of the thread and as a
 tag in the inbox. Only conversation members can view or send messages.
+
+The inbox has two tabs, **Messages** and **Marketplace** (`?tab=messages` or
+`?tab=marketplace`), split by `Conversation.is_marketplace`. Each tab has its own
+unread badge, and search only covers the current tab. A marketplace thread whose
+listing was deleted shows a "Listing removed" tag, and its header reads
+"Marketplace message" instead of "Direct message".
 
 ## Clubs & Communities
 

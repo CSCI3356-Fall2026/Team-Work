@@ -381,6 +381,16 @@
 
 
 @media (max-width: 760px) {
+  /* Four inbox tabs: scroll sideways instead of wrapping onto two lines. */
+  .h-inbox-tabs {
+    overflow-x: auto;
+  }
+
+  .h-inbox-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .h-message-search > div {
     flex-wrap: wrap;
   }
@@ -479,6 +489,30 @@ a.h-thread-listing-card:hover {
 }
 
 .h-thread-listing span span {
+  color: var(--h-muted);
+  font-size: 12px;
+}
+
+/* Club and event group chats */
+
+.h-thread-heading p a {
+  color: var(--maroon);
+  font-weight: 700;
+}
+
+/* Shown next to the event host's name on every message they send. */
+.h-host-badge {
+  color: #b8902f; /* a deeper shade of --gold so it stays readable on the light bubbles */
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.h-reply-locked {
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--h-border);
   color: var(--h-muted);
   font-size: 12px;
 }

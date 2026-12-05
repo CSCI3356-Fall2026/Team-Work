@@ -12,6 +12,7 @@
     <h3>About this event</h3><div class="m-description">{{ event.description|linebreaksbr }}</div>
   </article>
   <aside class="h-card e-panel" aria-label="RSVP and attendance">
+    {% if event_chat %}<p><a class="m-button" href="{% url 'message_conversation' event_chat.pk %}">Open event chat</a></p>{% endif %}
     <h2>Your RSVP</h2><p class="m-muted">{% if rsvp %}Your response: <strong>{{ rsvp.get_status_display }}</strong>.{% else %}You haven't responded yet.{% endif %} You can change or remove your response anytime.</p>
     <form method="post" action="{% url 'event_rsvp' event.pk %}">
       {% csrf_token %}<fieldset class="e-rsvp"><legend>Will you attend?</legend>
