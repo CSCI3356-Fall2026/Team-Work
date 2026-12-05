@@ -42,7 +42,7 @@
             <span>
               {% if row.last_message %}
                 {{ row.last_message.sender.get_full_name|default:row.last_message.sender.email }}:
-                {{ row.last_message.body|truncatechars:100 }}
+                {% if row.last_message.has_meetup_pin %}Shared a meetup pin{% else %}{{ row.last_message.body|truncatechars:100 }}{% endif %}
               {% else %}
                 No messages yet
               {% endif %}

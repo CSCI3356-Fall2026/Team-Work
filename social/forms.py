@@ -1,8 +1,14 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Club, Event, Listing, Profile
-from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from .models import Club, ClubMembership, Event, Listing, Message, Profile
+from .locations import (
+    CUSTOM_PIN_MIN_DISTANCE_METERS,
+    EVENT_LOCATIONS,
+    LOCATION_ALIASES,
+    is_within_campus_map,
+    nearby_preset_location,
+)
 
 
 class MultipleImageInput(forms.ClearableFileInput):
@@ -131,6 +137,40 @@ def validate_photo(photo):
     return photo
 
 
+class MessageReplyForm(forms.Form):
+    body = forms.CharField(
+        required=False,
+        max_length=Message.MAX_BODY_LENGTH,
+        widget=forms.Textarea(attrs={"id": "reply-body", "rows": 3}),
+        error_messages={"max_length": "Messages must be 4,000 characters or fewer."},
+    )
+    latitude = forms.DecimalField(required=False, max_digits=9, decimal_places=6, widget=forms.HiddenInput)
+    longitude = forms.DecimalField(required=False, max_digits=9, decimal_places=6, widget=forms.HiddenInput)
+
+    def __init__(self, *args, allow_meetup_pin=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.allow_meetup_pin = allow_meetup_pin
+        if not allow_meetup_pin:
+            self.fields["body"].widget.attrs["required"] = True
+
+    def clean(self):
+        cleaned = super().clean()
+        if "latitude" in self.errors or "longitude" in self.errors:
+            return cleaned
+
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        if latitude is None and longitude is None:
+            if not cleaned.get("body") and "body" not in self.errors:
+                self.add_error("body", "Write a message before sending.")
+            return cleaned
+
+        if not self.allow_meetup_pin:
+            self.add_error(None, "Meetup pins are available in marketplace conversations.")
+        elif latitude is None or longitude is None or not is_within_campus_map(longitude, latitude):
+            self.add_error(None, "Choose a pin within the campus map.")
+        return cleaned
+
+
 def class_year_choices():
     # The incoming first-year class graduates four years after the fall it starts.
     today = timezone.localdate()
@@ -210,17 +250,69 @@ class ProfileForm(forms.ModelForm):
 
 
 class EventForm(forms.ModelForm):
+    CUSTOM_LOCATION = "custom"
     location = forms.ChoiceField(
-        choices=[("", "Select a location")] + [(name, name) for name in EVENT_LOCATIONS],
+        choices=[("", "Select a location"), (CUSTOM_LOCATION, "Custom Location")]
+        + [(name, name) for name in EVENT_LOCATIONS],
         help_text="Choose the meeting point that will appear on the campus map.",
     )
+    custom_location_name = forms.CharField(label="Meeting point name", max_length=200, required=False)
 
-    def __init__(self, *args, **kwargs):
+    @property
+    def reserved_location_names(self):
+        return [label for _, label in self.fields["location"].choices] + list(LOCATION_ALIASES)
+
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         location = self.initial.get("location")
-        if location in LOCATION_ALIASES:
+        if self.instance.latitude is not None and self.instance.longitude is not None:
+            self.initial.update(location=self.CUSTOM_LOCATION, custom_location_name=location)
+        elif location in LOCATION_ALIASES:
             self.initial["location"] = LOCATION_ALIASES[location]
+        elif not location:
+            self.initial["location"] = ""
 
+        clubs = Club.objects.none()
+        if user is not None and user.is_authenticated:
+            clubs = Club.objects.filter(memberships__user=user, memberships__role=ClubMembership.Role.OFFICER)
+        self.fields["club"].queryset = clubs
+        self.fields["club"].empty_label = "No club"
+
+        self.current_host_to_keep = None
+        if self.instance.club_id and not clubs.filter(pk=self.instance.club_id).exists():
+            self.current_host_to_keep = self.instance.club
+            self.initial["club"] = None
+            self.fields["club"].empty_label = f"Keep current host ({self.current_host_to_keep.name})"
+
+    def clean_club(self):
+        return self.cleaned_data["club"] or self.current_host_to_keep
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("location") != self.CUSTOM_LOCATION:
+            cleaned.update(latitude=None, longitude=None)
+            return cleaned
+
+        name = cleaned.get("custom_location_name")
+        if not name and "custom_location_name" not in self.errors:
+            self.add_error("custom_location_name", "Enter a name for the meeting point.")
+        elif name and " ".join(name.split()).casefold() in {
+            label.casefold() for label in self.reserved_location_names
+        }:
+            self.add_error("custom_location_name", "Choose a different name. This name is reserved for the location dropdown.")
+        latitude, longitude = cleaned.get("latitude"), cleaned.get("longitude")
+        if latitude is None or longitude is None:
+            self.add_error("location", "Drop a pin on the campus map.")
+        elif not is_within_campus_map(longitude, latitude):
+            self.add_error("location", "Choose a pin within the campus map.")
+        elif preset := nearby_preset_location(longitude, latitude):
+            self.add_error(
+                "location",
+                f"Choose a pin at least {CUSTOM_PIN_MIN_DISTANCE_METERS} meters from {preset}, or select it from the dropdown.",
+            )
+        if "location" not in self.errors and "custom_location_name" not in self.errors:
+            cleaned["location"] = name
+        return cleaned
 
     tags = forms.MultipleChoiceField(
         choices=[(interest, interest) for interest in Profile.INTERESTS],
@@ -232,14 +324,17 @@ class EventForm(forms.ModelForm):
 
     class Meta:
         model = Event
-        fields = ["title", "starts_at", "location", "category", "description", "tags"]
-        labels = {"starts_at": "Date and time"}
+        fields = ["title", "starts_at", "location", "custom_location_name", "latitude", "longitude", "category", "club", "description", "tags"]
+        labels = {"starts_at": "Date and time", "club": "Host club"}
         widgets = {
+            "latitude": forms.HiddenInput(),
+            "longitude": forms.HiddenInput(),
             "starts_at": forms.DateTimeInput(format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}),
             "description": forms.Textarea(attrs={"rows": 5}),
         }
         help_texts = {
             "starts_at": "Boston time (America/New_York).",
+            "club": "Optional. You can select a club where you are an officer.",
             "description": "Tell students what to expect. Up to 2,000 characters. Add hashtags like #GoEagles to help students find your event.",
         }
 

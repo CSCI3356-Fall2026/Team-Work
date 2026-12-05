@@ -24,13 +24,14 @@ try {
   const groups = new globalThis.Map();
   const events = JSON.parse(document.getElementById('campus-map-events')?.textContent || '[]');
   for (const event of events) {
-    if (!groups.has(event.location)) groups.set(event.location, []);
-    groups.get(event.location).push(event);
+    const coordinateKey = event.coordinates.join(',');
+    if (!groups.has(coordinateKey)) groups.set(coordinateKey, []);
+    groups.get(coordinateKey).push(event);
   }
-  for (const [location, events] of groups) {
+  for (const events of groups.values()) {
+    const { location, coordinates } = events[0];
     const content = document.createElement('div');
     const heading = document.createElement('strong');
-    heading.textContent = location;
     content.append(heading);
     const slide = document.createElement('div');
     slide.setAttribute('aria-live', 'polite');
@@ -40,6 +41,7 @@ try {
     const counter = document.createElement('span');
     const showEvent = () => {
       const event = events[activeIndex];
+      heading.textContent = event.location;
       const link = document.createElement('a');
       link.className = 'h-map-event-link';
       link.href = event.url;
@@ -53,7 +55,15 @@ try {
       const action = document.createElement('span');
       action.className = 'h-map-event-action';
       action.textContent = 'View event';
-      link.append(title, time, description, action);
+      link.append(title, time);
+      if (event.club_name) {
+        const host = document.createElement('small');
+        const label = document.createElement('strong');
+        label.textContent = `Hosted by ${event.club_name}`;
+        host.append(label);
+        link.append(host);
+      }
+      link.append(description, action);
       slide.replaceChildren(link);
       counter.textContent = `${activeIndex + 1} of ${events.length}`;
     };
@@ -78,7 +88,7 @@ try {
     }
     showEvent();
     const marker = new Marker({ color: '#800020' })
-      .setLngLat(events[0].coordinates)
+      .setLngLat(coordinates)
       .setPopup(new Popup({ maxWidth: '260px' }).setDOMContent(content))
       .addTo(map);
     marker.getElement().setAttribute('aria-label', `${events.length} event(s) at ${location}`);

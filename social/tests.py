@@ -1,16 +1,31 @@
 import tempfile
+from datetime import datetime, timedelta
+from decimal import Decimal
 from io import BytesIO
 from shutil import rmtree
+from unittest.mock import patch
 
 from PIL import Image
 from django.contrib.auth import get_user_model
+from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .forms import class_year_choices
-from .models import Connection, Conversation, ConversationMember, Listing, Message, Profile
+from .models import (
+    Comment,
+    CommentReplyCooldown,
+    Connection,
+    Conversation,
+    ConversationMember,
+    Listing,
+    ListingPostingCooldown,
+    Message,
+    Post,
+    Profile,
+)
 
 
 def photo():
@@ -23,6 +38,60 @@ def complete_profile(user):
     return Profile.objects.create(
         user=user, class_year=class_year_choices()[0][0], major="Biology", completed_at=timezone.now()
     )
+
+
+class CommentReplyCooldownTests(TestCase):
+    def setUp(self):
+        users = get_user_model().objects
+        self.author = users.create_user(username="author", email="author@bc.edu")
+        self.other_user = users.create_user(username="other", email="other@bc.edu")
+        complete_profile(self.author)
+        complete_profile(self.other_user)
+        self.post = Post.objects.create(author=self.other_user, body="Study group")
+        conversation = Conversation.objects.create(title="Study group")
+        for user in (self.author, self.other_user):
+            ConversationMember.objects.create(conversation=conversation, user=user)
+        self.comment_url = reverse("add_comment", args=[self.post.pk])
+        self.reply_url = reverse("message_conversation", args=[conversation.pk])
+        self.client.force_login(self.author)
+
+    def test_comment_blocks_reply_until_the_cooldown_expires(self):
+        self.client.post(self.comment_url, {"body": "Count me in"})
+        original_time = CommentReplyCooldown.objects.get(user=self.author).last_submitted_at
+
+        response = self.client.post(self.reply_url, {"body": "Where should we meet?"})
+
+        self.assertContains(response, "Wait 15 seconds between comments and replies.")
+        self.assertContains(response, "Where should we meet?</textarea>")
+        self.assertFalse(Message.objects.exists())
+        self.assertEqual(
+            CommentReplyCooldown.objects.get(user=self.author).last_submitted_at,
+            original_time,
+        )
+
+        CommentReplyCooldown.objects.filter(user=self.author).update(
+            last_submitted_at=timezone.now() - timedelta(seconds=15),
+        )
+        response = self.client.post(self.reply_url, {"body": "Where should we meet?"})
+
+        self.assertRedirects(response, self.reply_url)
+        self.assertEqual(Message.objects.get().body, "Where should we meet?")
+
+    def test_reply_blocks_comment_for_the_same_account(self):
+        self.client.post(self.reply_url, {"body": "See you at the library"})
+
+        response = self.client.post(self.comment_url, {"body": "See you there"})
+
+        self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
+        self.assertIn(
+            "Wait 15 seconds between comments and replies.",
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
+        self.assertFalse(Comment.objects.exists())
+
+        self.client.force_login(self.other_user)
+        self.client.post(self.comment_url, {"body": "Bring your notes"})
+        self.assertEqual(Comment.objects.get().author, self.other_user)
 
 
 class MarketplaceTests(TestCase):
@@ -76,6 +145,70 @@ class MarketplaceTests(TestCase):
         for text in [item.photo.url, "$10.25", self.data["description"], "Sam"]:
             self.assertContains(response, text)
         self.assertNotContains(response, "Mark as sold")
+
+    def test_listing_cooldown_survives_deletion_and_expires(self):
+        create_url = reverse("listing_create")
+        self.client.post(create_url, self.data | {"photo": photo()})
+        item = Listing.objects.get()
+        self.client.post(reverse("listing_delete", args=[item.pk]))
+
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+        self.assertContains(response, 'value="Desk lamp"')
+        self.assertFalse(Listing.objects.exists())
+
+        ListingPostingCooldown.objects.filter(seller=self.seller).update(
+            last_posted_at=timezone.now() - timedelta(minutes=5),
+        )
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertRedirects(response, reverse("listing_detail", args=[Listing.objects.get().pk]))
+
+    def test_existing_listing_limits_its_seller_but_can_be_edited(self):
+        item = self.listing()
+        create_url = reverse("listing_create")
+
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+
+        self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+        self.assertEqual(Listing.objects.count(), 1)
+        response = self.client.post(reverse("listing_edit", args=[item.pk]), self.data | {"title": "Updated lamp"})
+        self.assertRedirects(response, reverse("listing_detail", args=[item.pk]))
+
+        self.client.force_login(self.buyer)
+        response = self.client.post(create_url, self.data | {"photo": photo()})
+        new_listing = Listing.objects.get(seller=self.buyer)
+        self.assertRedirects(response, reverse("listing_detail", args=[new_listing.pk]))
+
+    def test_daily_listing_limit_resets_at_midnight(self):
+        create_url = reverse("listing_create")
+        start = timezone.make_aware(datetime(2026, 12, 4, 23, 42))
+
+        with patch("social.models.timezone.now", return_value=start) as now:
+            for minutes in (0, 5, 10, 15):
+                now.return_value = start + timedelta(minutes=minutes)
+                response = self.client.post(create_url, self.data | {"photo": photo()})
+                self.assertEqual(response.status_code, 302)
+
+            self.assertEqual(Listing.objects.filter(seller=self.seller).count(), 4)
+            item = Listing.objects.filter(seller=self.seller).last()
+            self.client.post(reverse("listing_delete", args=[item.pk]))
+
+            now.return_value = start + timedelta(minutes=17)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertContains(response, "You can post up to 4 marketplace listings per day.")
+
+            now.return_value = start + timedelta(minutes=18)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertContains(response, "Wait 5 minutes between marketplace listings.")
+
+            now.return_value = start + timedelta(minutes=20)
+            response = self.client.post(create_url, self.data | {"photo": photo()})
+            self.assertEqual(response.status_code, 302)
+            cooldown = ListingPostingCooldown.objects.get(seller=self.seller)
+            self.assertEqual(cooldown.daily_count, 1)
+            self.assertEqual(cooldown.posting_date, timezone.localdate(now.return_value))
 
     def test_newest_first_and_description_search(self):
         older = self.listing()
@@ -448,6 +581,65 @@ class MarketplaceMessagingTests(TestCase):
         self.client.post(thread_url, {"body": "Sure, 5pm at Gasson?"})
         self.assertEqual(conversation.messages.last().sender, self.seller)
 
+    def test_buyer_can_share_a_meetup_pin_and_seller_can_open_it(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Can I pick it up today?"})
+        conversation = Conversation.objects.get()
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+        pin = {"latitude": "42.335796", "longitude": "-71.170446"}
+
+        response = self.client.post(thread_url, pin)
+
+        self.assertRedirects(response, thread_url)
+        message = conversation.messages.last()
+        self.assertEqual((message.sender, message.body), (self.buyer, ""))
+        self.assertEqual(message.latitude, Decimal("42.335796"))
+        self.assertEqual(message.longitude, Decimal("-71.170446"))
+
+        self.client.force_login(self.seller)
+        inbox = self.client.get(reverse("message_inbox"), {"tab": "marketplace"})
+        self.assertContains(inbox, "Shared a meetup pin")
+        self.assertContains(inbox, "2 unread")
+        thread = self.client.get(thread_url)
+        self.assertContains(thread, "View meetup pin")
+        self.assertContains(thread, 'data-longitude="-71.170446"')
+        self.assertContains(thread, "Add meetup pin")
+
+        response = self.client.post(thread_url, pin | {"body": "Meet here at 5."})
+        self.assertRedirects(response, thread_url)
+        self.assertEqual(conversation.messages.last().body, "Meet here at 5.")
+
+        self.client.force_login(self.other_buyer)
+        self.assertEqual(self.client.get(thread_url).status_code, 404)
+        self.assertEqual(self.client.post(thread_url, pin).status_code, 404)
+
+    def test_meetup_pin_requires_valid_campus_coordinates(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.url, {"body": "Still available?"})
+        conversation = Conversation.objects.get()
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+
+        for pin in (
+            {"latitude": "42.335796"},
+            {"latitude": "40.700000", "longitude": "-71.170446"},
+        ):
+            with self.subTest(pin=pin):
+                response = self.client.post(thread_url, pin | {"body": "Meet here."})
+                self.assertContains(response, "Choose a pin within the campus map.")
+        self.assertEqual(conversation.messages.count(), 1)
+
+    def test_direct_conversation_cannot_send_a_meetup_pin(self):
+        self.client.force_login(self.buyer)
+        conversation = Conversation.objects.create(title="Direct conversation")
+        ConversationMember.objects.create(conversation=conversation, user=self.buyer)
+        ConversationMember.objects.create(conversation=conversation, user=self.seller)
+        thread_url = reverse("message_conversation", args=[conversation.pk])
+
+        self.assertNotContains(self.client.get(thread_url), "Add meetup pin")
+        response = self.client.post(thread_url, {"latitude": "42.335796", "longitude": "-71.170446"})
+        self.assertContains(response, "Meetup pins are available in marketplace conversations.")
+        self.assertFalse(conversation.messages.exists())
+
     def test_seller_cannot_message_themselves(self):
         self.client.force_login(self.seller)
         response = self.client.post(self.url, {"body": "Hello me"})
@@ -654,21 +846,111 @@ class EventTests(TestCase):
         response = self.client.post(reverse("event_create"), self.data | {"location": "Unlisted place"})
         self.assertIn("location", response.context["form"].errors)
 
+    def test_custom_pin_requires_campus_coordinates_and_can_be_edited(self):
+        from .models import Event
+
+        create = reverse("event_create")
+        response = self.client.get(create)
+        self.assertEqual(
+            response.context["form"].fields["location"].choices[:2],
+            [("", "Select a location"), ("custom", "Custom Location")],
+        )
+        custom = self.data | {
+            "title": "Custom meetup",
+            "location": "custom",
+            "custom_location_name": "South steps",
+            "latitude": "42.335500",
+            "longitude": "-71.168500",
+        }
+        for reserved in ("  gASSON   Hall  ", "Gasson"):
+            response = self.client.post(create, custom | {"custom_location_name": reserved})
+            self.assertFormError(
+                response.context["form"], "custom_location_name",
+                "Choose a different name. This name is reserved for the location dropdown.",
+            )
+        for latitude in ("42.335796", "42.335896"):
+            response = self.client.post(create, custom | {"latitude": latitude, "longitude": "-71.170446"})
+            self.assertFormError(
+                response.context["form"], "location",
+                "Choose a pin at least 25 meters from Gasson Hall, or select it from the dropdown.",
+            )
+        for invalid in (
+            {"latitude": ""},
+            {"longitude": "-72.000000"},
+            {"custom_location_name": ""},
+        ):
+            response = self.client.post(create, custom | invalid)
+            self.assertTrue(response.context["form"].errors)
+            self.assertFalse(Event.objects.filter(title=custom["title"]).exists())
+
+        response = self.client.post(create, custom)
+        event = Event.objects.get(title=custom["title"])
+        self.assertRedirects(response, reverse("event_detail", args=[event.pk]))
+        self.assertEqual(event.location, "South steps")
+        response = self.client.get(reverse("events"), {"scope": "upcoming", "q": event.title})
+        self.assertEqual(response.context["map_events"][0]["coordinates"], [-71.1685, 42.3355])
+
+        edit = reverse("event_edit", args=[event.pk])
+        form = self.client.get(edit).context["form"]
+        self.assertEqual(form["location"].value(), "custom")
+        self.assertEqual(form["custom_location_name"].value(), "South steps")
+        self.assertRedirects(self.client.post(edit, custom | {"longitude": "-71.169000"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual(float(event.longitude), -71.169)
+        self.assertRedirects(self.client.post(edit, custom | {"location": "Gasson Hall"}), reverse("event_detail", args=[event.pk]))
+        event.refresh_from_db()
+        self.assertEqual((event.location, event.latitude, event.longitude), ("Gasson Hall", None, None))
+
     def test_map_points_follow_event_locations_and_filters(self):
         from .locations import EVENT_LOCATIONS
+        from .models import Club
+
         response = self.client.get(reverse("events"), {"scope": "upcoming"})
         point = response.context["map_events"][0]
         self.assertEqual(point["description"], self.event.description)
+        self.assertIsNone(point["club_name"])
         self.assertEqual(point["coordinates"], EVENT_LOCATIONS["Stokes Lawn"])
         self.assertEqual(point["url"], reverse("event_detail", args=[self.event.pk]))
         self.assertContains(response, 'id="campus-map-events"')
+        club = Club.objects.create(name="Campus Outdoors Club", category=Club.Category.SPORTS)
+        self.event.club = club
+        self.event.save(update_fields=["club"])
         home = self.client.get(reverse("home"))
         self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
+        self.assertEqual(home.context["map_events"][0]["club_name"], club.name)
+        hosted = self.client.get(reverse("events"), {"scope": "upcoming"})
+        self.assertEqual(hosted.context["map_events"][0]["club_name"], club.name)
         filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})
         self.assertEqual(filtered.context["map_events"], [])
         self.client.post(reverse("event_edit", args=[self.event.pk]), self.data | {"location": "Cleveland Circle"})
         updated = self.client.get(reverse("events"), {"scope": "upcoming"})
         self.assertEqual(updated.context["map_events"][0]["coordinates"], EVENT_LOCATIONS["Cleveland Circle"])
+
+    def test_club_events_scope_includes_member_and_officer_clubs(self):
+        from .models import Club, ClubMembership, Event
+
+        for name, role in (
+            ("Member Club", ClubMembership.Role.MEMBER),
+            ("Officer Club", ClubMembership.Role.OFFICER),
+            ("Other Club", None),
+        ):
+            club = Club.objects.create(name=name, category=Club.Category.SPORTS)
+            if role:
+                ClubMembership.objects.create(club=club, user=self.host, role=role)
+            Event.objects.create(
+                organizer=self.student, club=club, title=name, starts_at=self.event.starts_at,
+                location=self.event.location, description="Club meetup.",
+            )
+
+        url = reverse("events")
+        response = self.client.get(url, {"scope": "clubs"})
+        expected = ["Member Club", "Officer Club"]
+        self.assertContains(response, 'aria-current="page">My club events</a>')
+        self.assertEqual([event.title for event in response.context["events"]], expected)
+        self.assertEqual([point["title"] for point in response.context["map_events"]], expected)
+
+        searched = self.client.get(url, {"scope": "clubs", "q": "Officer"})
+        self.assertEqual([event.title for event in searched.context["events"]], ["Officer Club"])
 
     def test_create_read_update_delete_and_feed(self):
         from .models import Event, EventRSVP
@@ -822,6 +1104,34 @@ class UnreadMessageTests(TestCase):
         for user in [self.reader, self.sender]:
             ConversationMember.objects.create(conversation=self.conversation, user=user)
         self.client.force_login(self.reader)
+
+    def test_header_combines_sidebar_counts_and_links_to_each_source(self):
+        from .models import Event, EventRSVP
+
+        Connection.objects.create(from_user=self.sender, to_user=self.reader, status="pending")
+        for body in ("First incoming", "Second incoming"):
+            Message.objects.create(conversation=self.conversation, sender=self.sender, body=body)
+        event = Event.objects.create(
+            organizer=self.reader, title="Meetup", starts_at=timezone.now(), location="Campus",
+        )
+        for user in (self.reader, self.sender):
+            EventRSVP.objects.create(event=event, user=user, status="going")
+
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, 'aria-label="Notifications (4)"')
+        panel = response.content.decode().split('aria-label="Notification sources">', 1)[1].split("</nav>", 1)[0]
+        for route, count_label in (
+            ("connections", "1 pending requests"),
+            ("message_inbox", "2 unread messages"),
+            ("events", "1 new people going to your events"),
+        ):
+            self.assertIn(f'href="{reverse(route)}"', panel)
+            self.assertIn(f'aria-label="{count_label}"', panel)
+
+        self.client.force_login(self.outsider)
+        response = self.client.get(reverse("message_inbox"))
+        self.assertContains(response, 'aria-label="Notifications (0)"')
+        self.assertContains(response, "No new notifications")
 
     def test_badge_counts_incoming_only_and_opening_marks_only_this_member_read(self):
         from .views import unread_messages
@@ -1012,6 +1322,103 @@ class ClubTests(TestCase):
 
     def url(self, name, *args):
         return reverse(name, args=args or [self.club.pk])
+
+    def test_directory_lists_counts_and_combines_filters(self):
+        from .models import Club, ClubMembership
+        music = Club.objects.create(name="Chamber Music", category="arts", description="We play outdoors.")
+        other_sports = Club.objects.create(name="Trail Runners", category="sports", description="We run outdoors.")
+        ClubMembership.objects.create(club=music, user=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.student)
+        self.club.tags = ["Outdoors"]
+        self.club.save(update_fields=["tags"])
+
+        directory = reverse("communities")
+        response = self.client.get(directory)
+        self.assertTemplateUsed(response, "social/clubs_base.html")
+        self.assertContains(response, f'href="{reverse("club_create")}"')
+        self.assertContains(response, f'href="{self.url("club_detail")}"')
+        self.assertContains(response, "2 members")
+        self.assertEqual(list(response.context["clubs"]), [music, self.club, other_sports])
+
+        narrowed = self.client.get(directory, {"q": "outdoors", "category": "sports", "scope": "mine"})
+        self.assertEqual(list(narrowed.context["clubs"]), [self.club])
+        self.assertContains(narrowed, "2 members")
+        self.assertContains(narrowed, 'aria-current="page">My clubs')
+
+        self.client.logout()
+        self.assertRedirects(self.client.get(directory), f'{reverse("landing")}?next={directory}')
+
+    def test_club_directory_pagination_preserves_filters(self):
+        from .models import Club, ClubMembership
+        for number in range(13):
+            club = Club.objects.create(name=f"Hiking Group {number:02}", category="sports")
+            ClubMembership.objects.create(club=club, user=self.officer)
+        filters = {"q": "Hiking", "category": "sports", "scope": "mine"}
+        directory = reverse("communities")
+        first_page = self.client.get(directory, filters)
+        self.assertEqual(len(first_page.context["clubs"]), 12)
+        self.assertContains(first_page, 'q=Hiking&amp;category=sports&amp;scope=mine&amp;p=2')
+        second_page = self.client.get(directory, filters | {"p": "2"})
+        self.assertEqual([club.name for club in second_page.context["clubs"]], ["Hiking Group 11", "Hiking Group 12"])
+        self.assertContains(second_page, "Page 2 of 2")
+
+    def test_clubs_and_officer_labels_appear_on_self_and_person_profiles(self):
+        from .models import Club, ClubMembership
+        chess = Club.objects.create(**self.data)
+        ClubMembership.objects.create(club=chess, user=self.officer)
+        for route, args in (("profile", []), ("person_profile", [self.officer.pk])):
+            if args:
+                self.client.force_login(self.student)
+            response = self.client.get(reverse(route, args=args))
+            self.assertContains(response, f'href="{self.url("club_detail")}"')
+            self.assertContains(response, f'href="{self.url("club_detail", chess.pk)}"')
+            self.assertContains(response, "<strong>Hiking Club</strong><small>Officer</small>", html=True)
+            self.assertContains(response, "<strong>Chess Club</strong>", html=True)
+            self.assertNotContains(response, "<strong>Chess Club</strong><small>Officer</small>", html=True)
+        self.assertNotContains(response, self.officer.email)
+
+    def test_event_host_choices_enforce_officer_role_and_render_link(self):
+        from .models import Club, ClubMembership, Event
+        chess = Club.objects.create(**self.data)
+        ClubMembership.objects.create(club=chess, user=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.student)
+        data = {
+            "title": "Sunset hike", "location": "Stokes Lawn", "description": "Meet on campus.",
+            "starts_at": timezone.localtime(timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"),
+        }
+        create = reverse("event_create")
+        response = self.client.get(create)
+        self.assertContains(response, 'name="club"')
+        self.assertQuerySetEqual(response.context["form"].fields["club"].queryset, [self.club])
+        self.assertIn("club", self.client.post(create, data | {"club": chess.pk}).context["form"].errors)
+        self.client.force_login(self.student)
+        self.assertIn("club", self.client.post(create, data | {"club": self.club.pk}).context["form"].errors)
+        self.assertFalse(Event.objects.exists())
+
+        self.client.force_login(self.officer)
+        response = self.client.post(create, data | {"club": self.club.pk})
+        event = Event.objects.get()
+        self.assertEqual(event.club, self.club)
+        detail = reverse("event_detail", args=[event.pk])
+        self.assertRedirects(response, detail)
+        host_link = f'<a href="{self.url("club_detail")}">Hiking Club</a>'
+        self.assertContains(self.client.get(detail), f"<dd>{host_link}</dd>", html=True)
+        self.assertContains(self.client.get(reverse("events"), {"scope": "upcoming"}), f"Hosted by {host_link}")
+
+        edit = reverse("event_edit", args=[event.pk])
+        self.assertEqual(self.client.get(edit).context["form"]["club"].value(), self.club.pk)
+        self.club.memberships.filter(user=self.officer).update(role=ClubMembership.Role.MEMBER)
+        self.assertContains(self.client.get(edit), "Keep current host (Hiking Club)")
+        self.assertIn("club", self.client.post(edit, data | {"club": self.club.pk}).context["form"].errors)
+        self.assertRedirects(self.client.post(edit, data | {"club": ""}), detail)
+        event.refresh_from_db()
+        self.assertEqual(event.club, self.club)
+
+        self.club.memberships.filter(user=self.officer).update(role=ClubMembership.Role.OFFICER)
+        self.assertRedirects(self.client.post(edit, data | {"club": ""}), detail)
+        event.refresh_from_db()
+        self.assertIsNone(event.club)
+        self.assertContains(self.client.get(detail), "<dd>Olive Officer</dd>", html=True)
 
     def test_create_makes_creator_officer(self):
         from .models import Club

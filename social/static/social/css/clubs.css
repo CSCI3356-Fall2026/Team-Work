@@ -3,3 +3,18 @@
 .cl-member { flex-wrap: wrap; padding: 10px 12px; box-shadow: none; }
 .cl-member form { margin: 0; }
 .cl-member .m-button { padding: 6px 12px; font-size: 12px; }
+
+.cl-search { flex-wrap: wrap; max-width: none; }
+.cl-search input[type="search"] { flex: 1 1 220px; }
+.cl-search select {
+  max-width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--h-border);
+  border-radius: 8px;
+  background: white;
+  color: var(--h-text);
+  font: inherit;
+}
+.cl-search select:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+.cl-card-meta { margin-bottom: 6px; }
+.cl-card-description { margin: 8px 0 0; overflow-wrap: anywhere; }

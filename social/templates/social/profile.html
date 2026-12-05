@@ -71,8 +71,22 @@
     {% endif %}
   </div>
 
-  {% if can_see_private %}
-    <aside class="h-right-column" aria-label="Profile details">
+  <aside class="h-right-column" aria-label="Profile details">
+    <section class="h-card h-widget" aria-labelledby="profile-clubs">
+      <h2 id="profile-clubs">Clubs</h2>
+      {% for membership in club_memberships %}
+        <a class="p-listing" href="{% url 'club_detail' membership.club_id %}">
+          <span><strong>{{ membership.club.name }}</strong>{% if membership.role == 'officer' %}<small>{{ membership.get_role_display }}</small>{% endif %}</span>
+        </a>
+      {% empty %}
+        {% if is_self %}
+          <p class="m-muted">You haven’t joined a club yet. <a href="{% url 'communities' %}">Browse clubs</a>.</p>
+        {% else %}
+          <p class="m-muted">No club memberships yet.</p>
+        {% endif %}
+      {% endfor %}
+    </section>
+    {% if can_see_private %}
       <section class="h-card h-widget">
         <h2>Interests</h2>
         {% if profile.interests %}
@@ -101,7 +115,7 @@
           {% endif %}
         {% endfor %}
       </section>
-    </aside>
-  {% endif %}
+    {% endif %}
+  </aside>
 </div>
 {% endblock %}

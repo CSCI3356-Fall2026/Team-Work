@@ -2,6 +2,16 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script>
+  try {
+    document.documentElement.dataset.theme =
+      localStorage.getItem("eaglebook-theme") === "dark"
+        ? "dark"
+        : "light";
+  } catch (error) {
+    document.documentElement.dataset.theme = "light";
+  }
+</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -9,9 +19,12 @@
 
   <link rel="stylesheet" href="{% static 'social/css/styles.css' %}">
   {% block extra_css %}{% endblock %}
+  <link rel="stylesheet"
+      href="{% static 'social/css/theme.css' %}">
 </head>
 
 <body>
   {% block content %}{% endblock %}
+  <script src="{% static 'social/js/theme.js' %}" defer></script>
 </body>
 </html>

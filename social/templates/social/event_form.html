@@ -1,14 +1,40 @@
 {% extends "social/events_base.html" %}
+{% load static %}
+{% block extra_css %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'social/vendor/maplibre/maplibre-gl.css' %}">
+{% endblock %}
 {% block app_content %}
 <a class="m-back" href="{% if event %}{% url 'event_detail' event.pk %}{% else %}{% url 'events' %}{% endif %}">← {% if event %}Back to event{% else %}Back to events{% endif %}</a>
 <section class="h-card m-form-card">
   <h2>{{ title }}</h2>
   <p class="m-muted">Title, date and time, location, and description are required. Interest tags are optional. Your event will appear in Campus Events and the shared home feed. You can edit or delete it afterward.</p>
-  <form method="post" novalidate>
+  <form method="post" id="event-form" novalidate>
     {% csrf_token %}{{ form.non_field_errors }}
-    {% for field in form %}<div class="m-field">{% if field.name == "tags" %}<fieldset class="e-tag-picker"><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}{% if field.help_text %}<small class="m-muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>{% endfor %}
+    {% for field in form.hidden_fields %}{{ field }}{{ field.errors }}{% endfor %}
+    {% for field in form.visible_fields %}
+      {% if field.name != "custom_location_name" %}
+        <div class="m-field">{% if field.name == "tags" %}<fieldset class="e-tag-picker"><legend>{{ field.label }}</legend>{{ field }}</fieldset>{% else %}{{ field.label_tag }}{{ field }}{% endif %}{% if field.help_text %}<small class="m-muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</div>
+      {% endif %}
+    {% endfor %}
+    {{ form.custom_location_name.errors }}
     {% if form.errors %}<p role="alert">Please correct the errors above.</p>{% endif %}
     <div class="m-actions"><button class="m-button" type="submit">{% if event %}Save changes{% else %}Publish event{% endif %}</button><a class="m-button m-button-light" href="{% if event %}{% url 'event_detail' event.pk %}{% else %}{% url 'events' %}{% endif %}">Cancel</a></div>
+    <dialog id="event-pin-dialog" class="e-pin-dialog" aria-labelledby="event-pin-title" aria-describedby="event-pin-status">
+      <h2 id="event-pin-title">Choose a meeting point</h2>
+      <p id="event-pin-status" role="status">Click or tap the map to drop a pin. You can also move the map and use its center.</p>
+      <div id="event-pin-map" class="e-map" role="region" aria-label="Choose a pin on the campus map"></div>
+      <div class="m-field">
+        {{ form.custom_location_name.label_tag }}{{ form.custom_location_name }}
+      </div>
+      <div class="m-actions">
+        <button class="m-button m-button-light" type="button" id="event-pin-center" disabled>Use map center</button>
+        <button class="m-button" type="button" id="event-pin-confirm" disabled>{% if event %}Confirm pin and save{% else %}Confirm pin and publish{% endif %}</button>
+        <button class="m-button m-button-light" type="button" id="event-pin-cancel">Back to event</button>
+      </div>
+    </dialog>
   </form>
 </section>
+{{ event_pin_settings|json_script:"event-pin-settings" }}
+<script type="module" src="{% static 'social/js/event-pin-picker.js' %}?v=3"></script>
 {% endblock %}

@@ -4,12 +4,12 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, F, Prefetch, Q
+from django.db.models import Count, Exists, F, OuterRef, Prefetch, Q
 from django.http import HttpResponseBadRequest
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from .locations import EVENT_LOCATIONS, LOCATION_ALIASES
+from .locations import CAMPUS_MAP_BOUNDS, CUSTOM_PIN_MIN_DISTANCE_METERS, EVENT_LOCATIONS, LOCATION_ALIASES
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
@@ -17,31 +17,31 @@ from django.http import JsonResponse
 from .shuttles import get_routes, get_arrivals
 import requests
 
-from .forms import ClubForm, EventForm, CommentForm, ListingForm, PostForm, ProfileForm
-from .group_chats import (
-    EVENT_CHAT_STATUSES,
-    add_chat_member,
-    club_conversation,
-    event_conversation,
-    sync_club_chat_member,
-    sync_event_chat_member,
-)
+from .forms import ClubForm, EventForm, CommentForm, ListingForm, MessageReplyForm, PostForm, ProfileForm
 from .models import (
     Club,
     ClubMembership,
     Event,
     EventRSVP,
     Comment,
+    CommentReplyCooldown,
     Connection,
     Conversation,
     ConversationMember,
     Listing,
+    ListingPostingCooldown,
     Message,
     Post,
     PostImage,
     Profile,
 )
 from .oauth import google_login, google_callback, sign_out
+
+
+COMMENT_REPLY_COOLDOWN_ERROR = (
+    f"Wait {CommentReplyCooldown.SECONDS} seconds between comments and replies."
+)
+
 
 def landing(request):
     return render(request, "social/landing.html")
@@ -108,6 +108,7 @@ def app_context(request, page):
     {"route": "marketplace", "label": "Marketplace", "icon": "social/img/icons/marketplace.png"},
     {"route": "profile", "label": "Profile", "icon": "social/img/icons/profile.png"},
     ]
+    notification_items = [item for item in navigation if item.get("badge")]
     # Use stored account details when available.
     # Your current Google login may only populate the email address.
     display_name = (
@@ -130,6 +131,8 @@ def app_context(request, page):
         "headline": headline,
         "intro": intro,
         "navigation": navigation,
+        "notification_items": notification_items,
+        "notification_total": sum(item["badge"] for item in notification_items),
         "display_name": display_name,
         "first_name": first_name,
         "user_initials": initials,
@@ -296,19 +299,21 @@ def add_comment(request, post_id):
     post = get_object_or_404(Post, pk=post_id)
     form = CommentForm(request.POST)
 
-    if form.is_valid():
+    if not form.is_valid():
+        messages.error(request, "Enter a comment between 1 and 1,000 characters.")
+        return redirect("home")
+
+    with transaction.atomic():
+        if not CommentReplyCooldown.claim(request.user):
+            messages.error(request, COMMENT_REPLY_COOLDOWN_ERROR)
+            return redirect("home")
         Comment.objects.create(
             post=post,
             author=request.user,
             body=form.cleaned_data["body"],
         )
-        messages.success(request, "Your comment was added.")
-    else:
-        messages.error(
-            request,
-            "Enter a comment between 1 and 1,000 characters.",
-        )
 
+    messages.success(request, "Your comment was added.")
     return redirect("home")
 
 
@@ -378,15 +383,19 @@ def listing_form(request, listing_id=None):
             storage = item.photo.storage
             try:
                 with transaction.atomic():
-                    item.save()
-                    if old_photo and old_photo != item.photo.name:
-                        transaction.on_commit(lambda: storage.delete(old_photo))
+                    posting_error = None if listing else ListingPostingCooldown.claim(request.user)
+                    if posting_error is None:
+                        item.save()
+                        if old_photo and old_photo != item.photo.name:
+                            transaction.on_commit(lambda: storage.delete(old_photo))
             except Exception:
                 if item.photo.name != old_photo and item.photo._committed:
                     storage.delete(item.photo.name)
                 raise
-            messages.success(request, "Your listing was updated." if listing else "Your listing was posted.")
-            return redirect("listing_detail", listing_id=item.pk)
+            if posting_error is None:
+                messages.success(request, "Your listing was updated." if listing else "Your listing was posted.")
+                return redirect("listing_detail", listing_id=item.pk)
+            messages.warning(request, f"{posting_error} Choose your photo again when you retry.")
     context = app_context(request, "marketplace")
     context.update({"title": "Eagle Exchange", "form": form, "listing": listing})
     return render(request, "social/listing_form.html", context)
@@ -470,6 +479,7 @@ def profile_context(person, is_self, can_see_private):
         "profile_name": name,
         "profile_initials": "".join(word[0] for word in name.split()[:2]).upper(),
         "profile": person.profile,
+        "club_memberships": person.club_memberships.select_related("club").order_by("club__name", "club_id"),
         "is_self": is_self,
         "can_see_private": can_see_private,
         "posts": feed_posts().filter(author=person)[:5] if can_see_private else [],
@@ -693,7 +703,7 @@ def connection_remove(request, user_id):
 # Messaging
 # ---------------------------------------------------------------------------
 
-MESSAGE_MAX_LENGTH = 4000
+MESSAGE_MAX_LENGTH = Message.MAX_BODY_LENGTH
 
 
 def unread_messages(user):
@@ -926,20 +936,25 @@ def message_conversation(request, conversation_id):
         _conversation_queryset(request.user),
         pk=conversation_id,
     )
-    can_post = _can_post(conversation, request.user)
+    reply_form = MessageReplyForm(
+        request.POST if request.method == "POST" else None,
+        allow_meetup_pin=conversation.is_marketplace,
+    )
     if request.method == "POST":
-        body, error = _clean_message_body(request)
-        if not can_post:
-            messages.error(request, "Only club officers can post in this chat.")
-        elif error:
-            messages.error(request, error)
+        if reply_form.is_valid():
+            with transaction.atomic():
+                if CommentReplyCooldown.claim(request.user):
+                    Message.objects.create(
+                        conversation=conversation,
+                        sender=request.user,
+                        **reply_form.cleaned_data,
+                    )
+                    return redirect("message_conversation", conversation_id=conversation.pk)
+            messages.error(request, COMMENT_REPLY_COOLDOWN_ERROR)
         else:
-            Message.objects.create(
-                conversation=conversation,
-                sender=request.user,
-                body=body,
-            )
-            return redirect("message_conversation", conversation_id=conversation.pk)
+            for field_errors in reply_form.errors.values():
+                for error in field_errors:
+                    messages.error(request, error)
 
     # Mark only messages loaded for this response; a concurrent new message stays unread.
     thread_messages = list(conversation.messages.select_related("sender").order_by("created_at", "pk"))
@@ -961,8 +976,8 @@ def message_conversation(request, conversation_id):
         ),
         "thread_messages": thread_messages,
         "inbox_tab": _inbox_tab(conversation),
-        "can_post": can_post,
-        "host_id": conversation.event.organizer_id if conversation.event_id else None,
+        "reply_form": reply_form,
+        "campus_map_bounds": CAMPUS_MAP_BOUNDS,
     })
     return render(request, "social/conversation.html", context)
 
@@ -1001,11 +1016,16 @@ def listing_message(request, listing_id):
 def event_map_data(events):
     points = []
     for event in events:
-        location = LOCATION_ALIASES.get(event.location, event.location)
-        coordinates = EVENT_LOCATIONS.get(location)
+        if event.latitude is not None and event.longitude is not None:
+            location = event.location
+            coordinates = [float(event.longitude), float(event.latitude)]
+        else:
+            location = LOCATION_ALIASES.get(event.location, event.location)
+            coordinates = EVENT_LOCATIONS.get(location)
         if coordinates:
             points.append({
                 "title": event.title, "location": location, "description": event.description,
+                "club_name": event.club.name if event.club_id else None,
                 "coordinates": coordinates,
                 "starts_at": timezone.localtime(event.starts_at).strftime("%a, %b %d · %I:%M %p"),
                 "url": reverse("event_detail", args=[event.pk]),
@@ -1015,7 +1035,7 @@ def event_map_data(events):
 
 # Events and RSVPs: all students can browse; only the organizer can manage an event.
 def event_queryset():
-    return Event.objects.select_related("organizer").annotate(
+    return Event.objects.select_related("organizer", "club").annotate(
         going_count=Count("rsvps", filter=Q(rsvps__status=EventRSVP.Status.GOING))
     ).order_by("starts_at", "pk")
 
@@ -1027,14 +1047,25 @@ def events(request):
     profile.save(update_fields=["events_seen_at"])
     context = app_context(request, "events")
     query = request.GET.get("q", "").strip()[:150]
+    filters = {
+        "suggested": ("Suggested for you", "Upcoming events that match the interests on your profile."),
+        "upcoming": ("Upcoming", "All events that have yet to start."),
+        "mine": ("My events", "Events you created, including events you created for a club."),
+        "rsvped": ("Going & interested", "Events you marked Going or Interested."),
+        "clubs": ("My club events", "Events hosted by clubs where you’re a member or officer."),
+        "past": ("Past events", "Events whose scheduled start time has passed."),
+    }
     scope = request.GET.get("scope", "suggested")
-    if scope not in {"suggested", "upcoming", "mine", "rsvped", "past"}:
+    if scope not in filters:
         scope = "suggested"
     items = event_queryset()
     if scope == "mine":
         items = items.filter(organizer=request.user)
     elif scope == "rsvped":
         items = items.filter(rsvps__user=request.user, rsvps__status__in=["going", "interested"])
+    elif scope == "clubs":
+        memberships = ClubMembership.objects.filter(user=request.user).values("club_id")
+        items = items.filter(club_id__in=memberships)
     elif scope == "past":
         items = items.filter(starts_at__lt=timezone.now()).order_by("-starts_at", "-pk")
     else:
@@ -1049,6 +1080,7 @@ def events(request):
     if query:
         items = items.filter(Q(title__icontains=query) | Q(description__icontains=query) | Q(location__icontains=query))
     context["map_events"] = event_map_data(items)
+    context["event_filters"] = filters
     context.update({"events": Paginator(items, 12).get_page(request.GET.get("p")), "query": query, "scope": scope, "interests": interests})
     return render(request, "social/events.html", context)
 
@@ -1074,7 +1106,7 @@ def event_detail(request, event_id):
 @require_http_methods(["GET", "POST"])
 def event_form(request, event_id=None):
     event = get_object_or_404(Event, pk=event_id, organizer=request.user) if event_id else None
-    form = EventForm(request.POST if request.method == "POST" else None, instance=event)
+    form = EventForm(request.POST if request.method == "POST" else None, instance=event, user=request.user)
     if request.method == "POST" and form.is_valid():
         saved = form.save(commit=False)
         saved.organizer = request.user
@@ -1087,6 +1119,12 @@ def event_form(request, event_id=None):
         return redirect("event_detail", event_id=saved.pk)
     context = app_context(request, "events")
     context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
+    context["event_pin_settings"] = {
+        "bounds": CAMPUS_MAP_BOUNDS,
+        "presetLocations": EVENT_LOCATIONS,
+        "minDistance": CUSTOM_PIN_MIN_DISTANCE_METERS,
+        "reservedNames": form.reserved_location_names,
+    }
     return render(request, "social/event_form.html", context)
 
 
@@ -1199,6 +1237,37 @@ def shuttle_data(request):
 
 
 # --- Clubs ---
+@login_required
+@require_http_methods(["GET"])
+def clubs(request):
+    query = request.GET.get("q", "").strip()[:150]
+    category = request.GET.get("category", "")
+    my_clubs = request.GET.get("scope") == "mine"
+    directory = Club.objects.annotate(member_count=Count("memberships")).order_by("name", "pk")
+    if query:
+        directory = directory.filter(
+            Q(name__icontains=query) | Q(description__icontains=query)
+            | Q(meeting_info__icontains=query) | Q(tags__icontains=query)
+        )
+    if category in Club.Category.values:
+        directory = directory.filter(category=category)
+    else:
+        category = ""
+    if my_clubs:
+        directory = directory.filter(Exists(ClubMembership.objects.filter(club_id=OuterRef("pk"), user=request.user)))
+
+    context = app_context(request, "communities")
+    context.update({
+        "clubs": Paginator(directory, 12).get_page(request.GET.get("p")),
+        "query": query,
+        "category": category,
+        "categories": Club.Category.choices,
+        "my_clubs": my_clubs,
+        "scope": "mine" if my_clubs else "",
+    })
+    return render(request, "social/clubs.html", context)
+
+
 # Any student can join a club; only its officers can edit it, delete it, or change roles.
 def officer_club(user, club_id):
     return get_object_or_404(
