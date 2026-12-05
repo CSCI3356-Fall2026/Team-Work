@@ -237,6 +237,22 @@ class Conversation(models.Model):
     # True for conversations started from a marketplace listing. Stored separately from
     # `listing` so the thread stays in the Marketplace inbox tab after the listing is deleted.
     is_marketplace = models.BooleanField(default=False)
+    # A club's group chat: every member is in it, and only officers can post.
+    club = models.OneToOneField(
+        "Club",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="conversation",
+    )
+    # An event's group chat: the host plus everyone who RSVPs going or interested.
+    event = models.OneToOneField(
+        "Event",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="conversation",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

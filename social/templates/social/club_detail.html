@@ -29,6 +29,7 @@
     <h2>Membership</h2>
     {% if membership %}
       <p class="m-muted">You're a{% if is_officer %}n officer{% else %} member{% endif %} of this club.</p>
+      {% if club_chat %}<p><a class="m-button" href="{% url 'message_conversation' club_chat.pk %}">{% if is_officer %}Message all members{% else %}Open club chat{% endif %}</a></p>{% endif %}
       <form method="post" action="{% url 'club_leave' club.pk %}">{% csrf_token %}<button class="m-button m-button-light" type="submit">Leave club</button></form>
     {% else %}
       <p class="m-muted">Join to show up in the member list and keep track of this club.</p>

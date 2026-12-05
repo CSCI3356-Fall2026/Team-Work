@@ -4,17 +4,23 @@
 
 {% block app_content %}
   <section class="h-card h-messaging h-thread">
-    <a class="h-back-link" href="{% url 'message_inbox' %}?tab={{ inbox_tab }}">← Back to {% if inbox_tab == "marketplace" %}marketplace messages{% else %}messages{% endif %}</a>
+    <a class="h-back-link" href="{% url 'message_inbox' %}?tab={{ inbox_tab }}">← Back to {% if inbox_tab == "marketplace" %}marketplace messages{% elif inbox_tab == "clubs" %}club chats{% elif inbox_tab == "events" %}event chats{% else %}messages{% endif %}</a>
     <div class="h-thread-heading">
       <div>
-        <span class="h-eyebrow">{% if members|length > 2 %}GROUP CONVERSATION{% elif conversation.is_marketplace %}MARKETPLACE MESSAGE{% else %}DIRECT MESSAGE{% endif %}</span>
+        <span class="h-eyebrow">{% if conversation.club %}CLUB CHAT{% elif conversation.event %}EVENT CHAT{% elif members|length > 2 %}GROUP CONVERSATION{% elif conversation.is_marketplace %}MARKETPLACE MESSAGE{% else %}DIRECT MESSAGE{% endif %}</span>
         <h2>{{ title }}</h2>
+        {% if conversation.club %}
+          <p>{{ members|length }} member{{ members|length|pluralize }} · Officers post here, everyone can read · <a href="{% url 'club_detail' conversation.club.pk %}">View club</a></p>
+        {% elif conversation.event %}
+          <p>{{ conversation.event.starts_at|date:"D, M j · g:i A" }} · {{ members|length }} in this chat · <a href="{% url 'event_detail' conversation.event.pk %}">View event</a></p>
+        {% else %}
         <p>
           {% for member in members %}
             {% if not forloop.first %} · {% endif %}
             {{ member.user.get_full_name|default:member.user.email }}
           {% endfor %}
         </p>
+        {% endif %}
       </div>
     </div>
 
@@ -36,6 +42,7 @@
         <article class="h-thread-message{% if message.sender_id == user.id %} h-thread-message-mine{% endif %}">
           <div class="h-thread-message-meta">
             <strong>{{ message.sender.get_full_name|default:message.sender.email }}</strong>
+            {% if host_id and message.sender_id == host_id %}<span class="h-host-badge">Host</span>{% endif %}
             <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"M j, Y · g:i A" }}</time>
           </div>
           <p>{{ message.body|linebreaksbr }}</p>
@@ -45,11 +52,15 @@
       {% endfor %}
     </div>
 
+    {% if can_post %}
     <form class="h-reply-form" method="post">
       {% csrf_token %}
-      <label for="reply-body">Write a reply</label>
+      <label for="reply-body">{% if conversation.club %}Message all club members{% else %}Write a reply{% endif %}</label>
       <textarea id="reply-body" name="body" rows="3" maxlength="4000" required></textarea>
       <button class="h-message-button" type="submit">Send</button>
     </form>
+    {% else %}
+    <p class="h-reply-locked">Only club officers can post in this chat. You'll see their messages here.</p>
+    {% endif %}
   </section>
 {% endblock %}

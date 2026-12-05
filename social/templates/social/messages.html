@@ -25,9 +25,9 @@
 
     <form class="h-message-search" method="get" action="{% url 'message_inbox' %}">
       <input type="hidden" name="tab" value="{{ tab }}">
-      <label for="message-search">Search {% if tab == "marketplace" %}marketplace conversations{% else %}messages and conversations{% endif %}</label>
+      <label for="message-search">Search {% if tab == "marketplace" %}marketplace conversations{% elif tab == "clubs" %}club chats{% elif tab == "events" %}event chats{% else %}messages and conversations{% endif %}</label>
       <div>
-        <input id="message-search" type="search" name="q" value="{{ query }}" placeholder="{% if tab == "marketplace" %}Search by message, listing, or email{% else %}Search by message, title, or email{% endif %}">
+        <input id="message-search" type="search" name="q" value="{{ query }}" placeholder="{% if tab == "marketplace" %}Search by message, listing, or email{% elif tab == "clubs" %}Search by message, club, or email{% elif tab == "events" %}Search by message, event, or email{% else %}Search by message, title, or email{% endif %}">
         <button type="submit">Search</button>
         {% if query %}<a href="{% url 'message_inbox' %}?tab={{ tab }}">Clear</a>{% endif %}
       </div>
@@ -38,7 +38,7 @@
         <a class="h-conversation-row" href="{% url 'message_conversation' row.conversation.pk %}">
           <span class="h-conversation-avatar" aria-hidden="true">{{ row.title|slice:":1"|upper }}</span>
           <span class="h-conversation-copy">
-            <strong>{{ row.title }}{% if row.conversation.listing %} <em class="h-conversation-tag">{{ row.conversation.listing.title|truncatechars:40 }}</em>{% elif row.conversation.is_marketplace %} <em class="h-conversation-tag">Listing removed</em>{% endif %}</strong>
+            <strong>{{ row.title }}{% if row.conversation.listing %} <em class="h-conversation-tag">{{ row.conversation.listing.title|truncatechars:40 }}</em>{% elif row.conversation.is_marketplace %} <em class="h-conversation-tag">Listing removed</em>{% elif row.conversation.event %} <em class="h-conversation-tag">{% if row.conversation.event.organizer_id == user.id %}Hosting · {% endif %}{{ row.conversation.event.starts_at|date:"M j" }}</em>{% endif %}</strong>
             <span>
               {% if row.last_message %}
                 {{ row.last_message.sender.get_full_name|default:row.last_message.sender.email }}:
@@ -59,6 +59,14 @@
           {% if query %}
             <h3>No matching conversations</h3>
             <p>Try a different search, or clear the search to see your inbox.</p>
+          {% elif tab == "clubs" %}
+            <h3>No club chats yet</h3>
+            <p>Every club has a group chat with all of its members. Join a club and its chat will show up here; officers use it to message the whole club.</p>
+            <a class="h-message-button" href="{% url 'communities' %}">Browse clubs</a>
+          {% elif tab == "events" %}
+            <h3>No event chats yet</h3>
+            <p>When you create an event or RSVP to one, you're added to that event's group chat, and it will show up here.</p>
+            <a class="h-message-button" href="{% url 'events' %}">Browse events</a>
           {% elif tab == "marketplace" %}
             <h3>No marketplace conversations yet</h3>
             <p>When you message a seller, or a buyer messages you about one of your listings, it will show up here.</p>

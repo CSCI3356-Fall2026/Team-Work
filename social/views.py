@@ -18,6 +18,14 @@ from .shuttles import get_routes, get_arrivals
 import requests
 
 from .forms import ClubForm, EventForm, CommentForm, ListingForm, PostForm, ProfileForm
+from .group_chats import (
+    EVENT_CHAT_STATUSES,
+    add_chat_member,
+    club_conversation,
+    event_conversation,
+    sync_club_chat_member,
+    sync_event_chat_member,
+)
 from .models import (
     Club,
     ClubMembership,
@@ -699,7 +707,7 @@ def _conversation_queryset(user):
     return (
         Conversation.objects.filter(memberships__user=user)
         .distinct()
-        .select_related("listing")
+        .select_related("listing", "club", "event")
         .prefetch_related(
             Prefetch(
                 "memberships",
@@ -716,6 +724,11 @@ def _conversation_queryset(user):
 
 
 def _conversation_title(conversation, user):
+    # Club and event chats follow the club/event name, so renames show up automatically.
+    if conversation.club_id:
+        return conversation.club.name
+    if conversation.event_id:
+        return conversation.event.title
     if conversation.title:
         return conversation.title
     participants = [
@@ -745,11 +758,30 @@ def _clean_message_body(request):
     return body, None
 
 
-INBOX_TABS = ("messages", "marketplace")
+INBOX_TABS = ("messages", "clubs", "events", "marketplace")
+
+# Which conversations each inbox tab shows (field lookups on Conversation).
+INBOX_TAB_FILTERS = {
+    "messages": {"is_marketplace": False, "club__isnull": True, "event__isnull": True},
+    "clubs": {"club__isnull": False},
+    "events": {"event__isnull": False},
+    "marketplace": {"is_marketplace": True},
+}
 
 
 def _inbox_tab(conversation):
+    if conversation.club_id:
+        return "clubs"
+    if conversation.event_id:
+        return "events"
     return "marketplace" if conversation.is_marketplace else "messages"
+
+
+def _can_post(conversation, user):
+    """Only officers can post in a club chat; every member can post anywhere else."""
+    if conversation.club_id:
+        return conversation.club.is_officer(user)
+    return True
 
 
 @login_required
@@ -758,9 +790,7 @@ def message_inbox(request):
     tab = request.GET.get("tab", "messages")
     if tab not in INBOX_TABS:
         tab = "messages"
-    conversations = _conversation_queryset(request.user).filter(
-        is_marketplace=(tab == "marketplace")
-    )
+    conversations = _conversation_queryset(request.user).filter(**INBOX_TAB_FILTERS[tab])
     if query:
         matching_messages = Message.objects.filter(
             conversation__memberships__user=request.user,
@@ -773,18 +803,18 @@ def message_inbox(request):
         conversations = conversations.filter(
             Q(title__icontains=query)
             | Q(listing__title__icontains=query)
+            | Q(club__name__icontains=query)
+            | Q(event__title__icontains=query)
             | Q(pk__in=matching_messages)
             | Q(pk__in=matching_participants)
         )
 
     unread_counts = dict(unread_messages(request.user).values("conversation_id").annotate(total=Count("pk")).values_list("conversation_id", "total"))
     # Unread totals per tab, so each tab header can show its own badge.
-    tab_unread = dict(
-        unread_messages(request.user)
-        .values("conversation__is_marketplace")
-        .annotate(total=Count("pk"))
-        .values_list("conversation__is_marketplace", "total")
-    )
+    tab_unread = unread_messages(request.user).aggregate(**{
+        key: Count("pk", filter=Q(**{f"conversation__{field}": value for field, value in lookups.items()}))
+        for key, lookups in INBOX_TAB_FILTERS.items()
+    })
     conversation_rows = [
         {
             "conversation": conversation,
@@ -808,8 +838,10 @@ def message_inbox(request):
         "conversation_rows": conversation_rows,
         "tab": tab,
         "tabs": [
-            {"key": "messages", "label": "Messages", "unread": tab_unread.get(False, 0)},
-            {"key": "marketplace", "label": "Marketplace", "unread": tab_unread.get(True, 0)},
+            {"key": "messages", "label": "Messages", "unread": tab_unread["messages"]},
+            {"key": "clubs", "label": "Clubs", "unread": tab_unread["clubs"]},
+            {"key": "events", "label": "Events", "unread": tab_unread["events"]},
+            {"key": "marketplace", "label": "Marketplace", "unread": tab_unread["marketplace"]},
         ],
     })
     return render(request, "social/messages.html", context)
@@ -894,9 +926,12 @@ def message_conversation(request, conversation_id):
         _conversation_queryset(request.user),
         pk=conversation_id,
     )
+    can_post = _can_post(conversation, request.user)
     if request.method == "POST":
         body, error = _clean_message_body(request)
-        if error:
+        if not can_post:
+            messages.error(request, "Only club officers can post in this chat.")
+        elif error:
             messages.error(request, error)
         else:
             Message.objects.create(
@@ -926,6 +961,8 @@ def message_conversation(request, conversation_id):
         ),
         "thread_messages": thread_messages,
         "inbox_tab": _inbox_tab(conversation),
+        "can_post": can_post,
+        "host_id": conversation.event.organizer_id if conversation.event_id else None,
     })
     return render(request, "social/conversation.html", context)
 
@@ -1019,10 +1056,14 @@ def events(request):
 @login_required
 def event_detail(request, event_id):
     event = get_object_or_404(event_queryset(), pk=event_id)
+    rsvp = event.rsvps.filter(user=request.user).first()
+    in_chat = event.organizer_id == request.user.pk or (rsvp is not None and rsvp.status in EVENT_CHAT_STATUSES)
     context = app_context(request, "events")
     context.update({
         "event": event, "title": event.title,
-        "rsvp": event.rsvps.filter(user=request.user).first(),
+        "rsvp": rsvp,
+        # Hosts and attendees get a link to the event's group chat.
+        "event_chat": event_conversation(event) if in_chat else None,
         "rsvp_choices": EventRSVP.Status.choices,
         "attendees": event.rsvps.filter(status=EventRSVP.Status.GOING).select_related("user"),
     })
@@ -1037,8 +1078,12 @@ def event_form(request, event_id=None):
     if request.method == "POST" and form.is_valid():
         saved = form.save(commit=False)
         saved.organizer = request.user
-        saved.save()
-        messages.success(request, "Event updated. Existing RSVPs are kept." if event else "Event published to the campus feed.")
+        with transaction.atomic():
+            saved.save()
+            if event is None:
+                # Every new event gets a group chat with its host already in it.
+                event_conversation(saved)
+        messages.success(request, "Event updated. Existing RSVPs are kept." if event else "Event published to the campus feed. Its group chat is ready in the Events tab of Messages.")
         return redirect("event_detail", event_id=saved.pk)
     context = app_context(request, "events")
     context.update({"event": event, "form": form, "title": "Edit event" if event else "Create event"})
@@ -1064,14 +1109,21 @@ def event_rsvp(request, event_id):
     event = get_object_or_404(Event, pk=event_id)
     status = request.POST.get("status")
     if status == "remove":
-        event.rsvps.filter(user=request.user).delete()
+        with transaction.atomic():
+            event.rsvps.filter(user=request.user).delete()
+            sync_event_chat_member(event, request.user)
         messages.success(request, "Your RSVP was removed.")
     elif status in EventRSVP.Status.values:
-        rsvp, created = EventRSVP.objects.get_or_create(event=event, user=request.user, defaults={"status": status})
-        if not created and rsvp.status != status:
-            rsvp.status = status
-            rsvp.save(update_fields=["status", "updated_at"])
-        messages.success(request, "Your RSVP was saved. You can change it at any time.")
+        with transaction.atomic():
+            rsvp, created = EventRSVP.objects.get_or_create(event=event, user=request.user, defaults={"status": status})
+            if not created and rsvp.status != status:
+                rsvp.status = status
+                rsvp.save(update_fields=["status", "updated_at"])
+            joined_chat = sync_event_chat_member(event, request.user)
+        if joined_chat:
+            messages.success(request, "Your RSVP was saved, and you've been added to the event's group chat in the Events tab of Messages.")
+        else:
+            messages.success(request, "Your RSVP was saved. You can change it at any time.")
     else:
         return HttpResponseBadRequest("Choose a valid RSVP response.")
     return redirect("event_detail", event_id=event.pk)
@@ -1177,6 +1229,8 @@ def club_detail(request, club_id):
         "club": club,
         "membership": membership,
         "is_officer": membership is not None and membership.role == ClubMembership.Role.OFFICER,
+        # Members get a link to the club's group chat (officers post, everyone reads).
+        "club_chat": club_conversation(club) if membership else None,
         "officers": [m for m in memberships if m.role == ClubMembership.Role.OFFICER],
         "members": [m for m in memberships if m.role == ClubMembership.Role.MEMBER],
         "member_count": len(memberships),
@@ -1204,6 +1258,7 @@ def club_form(request, club_id=None):
                     saved.save()
                     if club is None:
                         ClubMembership.objects.create(club=saved, user=request.user, role=ClubMembership.Role.OFFICER)
+                        add_chat_member(club_conversation(saved), request.user)
                     if old_banner and old_banner != saved.banner.name:
                         transaction.on_commit(lambda: storage.delete(old_banner))
             except Exception:
@@ -1234,7 +1289,9 @@ def club_delete(request, club_id):
 @require_POST
 def club_join(request, club_id):
     club = get_object_or_404(Club, pk=club_id)
-    _, created = ClubMembership.objects.get_or_create(club=club, user=request.user)
+    with transaction.atomic():
+        _, created = ClubMembership.objects.get_or_create(club=club, user=request.user)
+        sync_club_chat_member(club, request.user)
     if created:
         messages.success(request, f"You joined {club.name}.")
     return redirect("club_detail", club_id=club.pk)
@@ -1250,7 +1307,9 @@ def club_leave(request, club_id):
     if is_last_officer(membership):
         messages.error(request, "You're the only officer. Make someone else an officer or delete the club before leaving.")
         return redirect("club_detail", club_id=club.pk)
-    membership.delete()
+    with transaction.atomic():
+        membership.delete()
+        sync_club_chat_member(club, request.user)
     messages.success(request, f"You left {club.name}.")
     return redirect("club_detail", club_id=club.pk)
 

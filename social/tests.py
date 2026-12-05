@@ -509,7 +509,7 @@ class MarketplaceMessagingTests(TestCase):
         self.assertNotContains(market, "See you at O&#x27;Neill")
         self.assertEqual(
             {item["key"]: item["unread"] for item in market.context["tabs"]},
-            {"messages": 1, "marketplace": 1},
+            {"messages": 1, "clubs": 0, "events": 0, "marketplace": 1},
         )
 
         # Search stays within the selected tab.
@@ -1131,3 +1131,139 @@ class ClubTests(TestCase):
         for name, args in [("club_create", []), ("club_detail", [self.club.pk]), ("club_edit", [self.club.pk]), ("club_delete", [self.club.pk])]:
             self.assertEqual(self.client.get(reverse(name, args=args)).status_code, 302)
         self.assertEqual(self.client.post(self.url("club_join")).status_code, 302)
+
+
+class GroupChatTests(TestCase):
+    """Club chats (officers post to every member) and event chats (host + RSVPs)."""
+
+    def setUp(self):
+        from datetime import timedelta
+        from .models import Club, ClubMembership, Event
+
+        user_model = get_user_model()
+        self.officer = user_model.objects.create_user(username="officer", email="officer@bc.edu", first_name="Olivia", last_name="Officer")
+        self.member = user_model.objects.create_user(username="member", email="member@bc.edu")
+        self.outsider = user_model.objects.create_user(username="outsider", email="outsider@bc.edu")
+        for user in (self.officer, self.member, self.outsider):
+            complete_profile(user)
+        self.club = Club.objects.create(name="Chess Club", description="Chess.", category="academic", created_by=self.officer)
+        ClubMembership.objects.create(club=self.club, user=self.officer, role=ClubMembership.Role.OFFICER)
+        self.event_data = {
+            "title": "Bonfire",
+            "starts_at": timezone.localtime(timezone.now() + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M"),
+            "location": "Stokes Lawn",
+            "description": "Bring marshmallows.",
+        }
+
+    def chat_members(self, conversation):
+        return set(conversation.memberships.values_list("user_id", flat=True))
+
+    # --- Club chats ---
+
+    def test_joining_and_leaving_club_updates_its_chat(self):
+        self.client.force_login(self.member)
+        self.client.post(reverse("club_join", args=[self.club.pk]))
+        chat = Conversation.objects.get(club=self.club)
+        self.assertIn(self.member.pk, self.chat_members(chat))
+        self.client.post(reverse("club_leave", args=[self.club.pk]))
+        self.assertNotIn(self.member.pk, self.chat_members(chat))
+
+    def test_new_club_creates_chat_with_founder(self):
+        self.client.force_login(self.outsider)
+        self.client.post(reverse("club_create"), {"name": "Ski Club", "description": "Skiing.", "category": "sports"})
+        chat = Conversation.objects.get(club__name="Ski Club")
+        self.assertEqual(self.chat_members(chat), {self.outsider.pk})
+
+    def test_officer_posts_reach_members_and_members_cannot_post(self):
+        self.client.force_login(self.member)
+        self.client.post(reverse("club_join", args=[self.club.pk]))
+        chat = Conversation.objects.get(club=self.club)
+        ConversationMember.objects.get_or_create(conversation=chat, user=self.officer)
+
+        self.client.force_login(self.officer)
+        self.client.post(reverse("message_conversation", args=[chat.pk]), {"body": "Meeting moved to Friday"})
+        self.assertEqual(chat.messages.get().body, "Meeting moved to Friday")
+
+        self.client.force_login(self.member)
+        response = self.client.get(reverse("message_inbox") + "?tab=clubs")
+        self.assertContains(response, "Chess Club")
+        self.assertContains(response, "1 unread")
+        response = self.client.get(reverse("message_conversation", args=[chat.pk]))
+        self.assertContains(response, "Meeting moved to Friday")
+        self.assertContains(response, "Only club officers can post")
+        self.assertNotContains(response, 'name="body"')
+        self.client.post(reverse("message_conversation", args=[chat.pk]), {"body": "Can I post?"})
+        self.assertEqual(chat.messages.count(), 1)
+
+    def test_club_chats_stay_out_of_other_tabs(self):
+        self.client.force_login(self.member)
+        self.client.post(reverse("club_join", args=[self.club.pk]))
+        for tab in ("messages", "events", "marketplace"):
+            response = self.client.get(reverse("message_inbox") + f"?tab={tab}")
+            self.assertEqual(response.context["conversation_rows"], [])
+        response = self.client.get(reverse("message_inbox") + "?tab=clubs")
+        self.assertEqual([row["title"] for row in response.context["conversation_rows"]], ["Chess Club"])
+
+    def test_outsider_cannot_open_club_chat(self):
+        self.client.force_login(self.member)
+        self.client.post(reverse("club_join", args=[self.club.pk]))
+        chat = Conversation.objects.get(club=self.club)
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(reverse("message_conversation", args=[chat.pk])).status_code, 404)
+
+    # --- Event chats ---
+
+    def create_event(self):
+        from .models import Event
+
+        self.client.force_login(self.officer)
+        self.client.post(reverse("event_create"), self.event_data)
+        return Event.objects.get(title="Bonfire")
+
+    def test_creating_event_adds_host_to_its_chat(self):
+        event = self.create_event()
+        chat = Conversation.objects.get(event=event)
+        self.assertEqual(self.chat_members(chat), {self.officer.pk})
+        response = self.client.get(reverse("message_inbox") + "?tab=events")
+        self.assertContains(response, "Bonfire")
+        self.assertEqual(response.context["tabs"][2]["label"], "Events")
+
+    def test_rsvp_adds_and_removes_from_event_chat(self):
+        event = self.create_event()
+        chat = Conversation.objects.get(event=event)
+        self.client.force_login(self.member)
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "going"})
+        self.assertIn(self.member.pk, self.chat_members(chat))
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "interested"})
+        self.assertIn(self.member.pk, self.chat_members(chat))
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "not_going"})
+        self.assertNotIn(self.member.pk, self.chat_members(chat))
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "going"})
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "remove"})
+        self.assertNotIn(self.member.pk, self.chat_members(chat))
+
+    def test_host_stays_in_chat_whatever_their_rsvp(self):
+        event = self.create_event()
+        chat = Conversation.objects.get(event=event)
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "not_going"})
+        self.assertIn(self.officer.pk, self.chat_members(chat))
+
+    def test_host_label_shows_on_host_messages_only(self):
+        event = self.create_event()
+        chat = Conversation.objects.get(event=event)
+        self.client.post(reverse("message_conversation", args=[chat.pk]), {"body": "See you there!"})
+        self.client.force_login(self.member)
+        self.client.post(reverse("event_rsvp", args=[event.pk]), {"status": "going"})
+        self.client.post(reverse("message_conversation", args=[chat.pk]), {"body": "Cannot wait"})
+        response = self.client.get(reverse("message_conversation", args=[chat.pk]))
+        self.assertContains(response, "See you there!")
+        self.assertContains(response, "Cannot wait")
+        self.assertContains(response, '<span class="h-host-badge">Host</span>', count=1)
+
+    def test_event_detail_links_to_chat_only_for_people_in_it(self):
+        event = self.create_event()
+        chat = Conversation.objects.get(event=event)
+        chat_url = reverse("message_conversation", args=[chat.pk])
+        self.assertContains(self.client.get(reverse("event_detail", args=[event.pk])), chat_url)
+        self.client.force_login(self.outsider)
+        self.assertNotContains(self.client.get(reverse("event_detail", args=[event.pk])), chat_url)
