@@ -65,9 +65,10 @@
       {% endfor %}
     </div>
 
+    {% if can_post %}
     <form class="h-reply-form" id="reply-form" method="post">
       {% csrf_token %}
-      <label for="reply-body">Write a reply</label>
+      <label for="reply-body">{% if conversation.club %}Message all club members{% else %}Write a reply{% endif %}</label>
       {{ reply_form.body }}
       {% if conversation.is_marketplace %}
         {{ reply_form.latitude }}{{ reply_form.longitude }}
@@ -83,6 +84,9 @@
         <button class="h-message-button" type="submit">Send</button>
       </div>
     </form>
+    {% else %}
+    <p class="h-reply-locked">Only club officers can post in this chat. You'll see their messages here.</p>
+    {% endif %}
     {% if conversation.is_marketplace %}
       <dialog class="e-pin-dialog h-meetup-dialog" id="meetup-pin-dialog" aria-labelledby="meetup-pin-title" aria-describedby="meetup-pin-status">
         <h2 id="meetup-pin-title">Choose a meetup spot</h2>

@@ -18,6 +18,14 @@ from .shuttles import get_routes, get_arrivals
 import requests
 
 from .forms import ClubForm, EventForm, CommentForm, ListingForm, MessageReplyForm, PostForm, ProfileForm
+from .group_chats import (
+    EVENT_CHAT_STATUSES,
+    add_chat_member,
+    club_conversation,
+    event_conversation,
+    sync_club_chat_member,
+    sync_event_chat_member,
+)
 from .models import (
     Club,
     ClubMembership,
@@ -940,8 +948,11 @@ def message_conversation(request, conversation_id):
         request.POST if request.method == "POST" else None,
         allow_meetup_pin=conversation.is_marketplace,
     )
+    can_post = _can_post(conversation, request.user)
     if request.method == "POST":
-        if reply_form.is_valid():
+        if not can_post:
+            messages.error(request, "Only club officers can post in this chat.")
+        elif reply_form.is_valid():
             with transaction.atomic():
                 if CommentReplyCooldown.claim(request.user):
                     Message.objects.create(
@@ -978,6 +989,8 @@ def message_conversation(request, conversation_id):
         "inbox_tab": _inbox_tab(conversation),
         "reply_form": reply_form,
         "campus_map_bounds": CAMPUS_MAP_BOUNDS,
+        "can_post": can_post,
+        "host_id": conversation.event.organizer_id if conversation.event_id else None,
     })
     return render(request, "social/conversation.html", context)
 

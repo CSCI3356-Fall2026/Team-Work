@@ -14,7 +14,7 @@
         <div class="h-event-heading">
             <span class="h-event-label">Campus Event</span>
             <span class="h-event-host">
-                Hosted by {{ event.organizer.get_full_name|default:event.organizer.username }}
+                Hosted by {% if event.club_id %}{% include "social/includes/event_host.html" %}{% else %}{{ event.organizer.get_full_name|default:event.organizer.username }}{% endif %}
             </span>
         </div>
 
