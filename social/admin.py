@@ -6,6 +6,10 @@ from django.contrib.auth.models import User
 from django.contrib.admin.models import LogEntry, CHANGE
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.urls import NoReverseMatch, reverse
+from django.utils import timezone
+from django.utils.html import format_html
 from .models import (
     Club,
     ClubMembership,
@@ -17,6 +21,7 @@ from .models import (
     Event,
     EventRSVP,
     Connection,
+    Report,
 )
 
 
@@ -113,6 +118,26 @@ class EagleNetUserAdmin(UserAdmin):
             )
         )
 
+    # Without these limits, anyone allowed to edit users could make themselves a
+    # superuser or reset an administrator's password.
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if request.user.is_superuser:
+            return fields
+        if obj is not None:
+            # Google sign-in finds accounts by username, so a new one hands over the account.
+            fields = (*fields, "username")
+        return (*fields, "is_active", "is_staff", "is_superuser", "groups", "user_permissions")
+
+    def can_manage_account(self, request, obj):
+        return obj is None or request.user.is_superuser or not (obj.is_staff or obj.is_superuser)
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and self.can_manage_account(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and self.can_manage_account(request, obj)
+
     def update_account_status(self, request, queryset, active):
         if not self.has_manage_accounts_permission(request):
             raise PermissionDenied
@@ -191,3 +216,90 @@ class ClubAdmin(admin.ModelAdmin):
     list_filter = ("category",)
     readonly_fields = ("created_at", "updated_at")
     inlines = [ClubMembershipInline]
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = ("id", "target_type", "reason", "reported_user", "preview", "status", "created_at")
+    list_filter = ("status", "target_type", "reason", "created_at")
+    search_fields = ("snapshot", "details", "reported_user__email", "reporter__email")
+    list_select_related = ("reported_user",)
+    actions = ["remove_content", "mark_resolved", "dismiss"]
+    fields = (
+        "target_type", "target_link", "reported_user", "snapshot", "reason", "details",
+        "reporter", "created_at", "status", "reviewed_by", "reviewed_at",
+    )
+    # Reports are evidence, so moderators act on them without editing them.
+    readonly_fields = fields
+
+    def has_add_permission(self, request):
+        return False
+
+    @admin.display(description="Content")
+    def preview(self, obj):
+        return obj.snapshot[:80]
+
+    @admin.display(description="Current content")
+    def target_link(self, obj):
+        target = obj.target
+        if target is None:
+            return "Deleted"
+        try:
+            url = reverse(f"admin:{target._meta.app_label}_{target._meta.model_name}_change", args=[target.pk])
+        except NoReverseMatch:
+            return str(target)  # Messages are private, so they have no admin page.
+        return format_html('<a href="{}">{}</a>', url, target)
+
+    def close(self, request, reports, status):
+        """Close the open reports in a queryset and record who reviewed them."""
+        open_reports = list(reports.filter(status=Report.Status.OPEN))
+        Report.objects.filter(pk__in=[report.pk for report in open_reports]).update(
+            status=status, reviewed_by=request.user, reviewed_at=timezone.now(),
+        )
+        for report in open_reports:
+            self.log_change(request, report, f"Report closed: {Report.Status(status).label}")
+        return len(open_reports)
+
+    @admin.action(description="Dismiss: no action needed", permissions=["change"])
+    def dismiss(self, request, queryset):
+        count = self.close(request, queryset, Report.Status.DISMISSED)
+        self.message_user(request, f"{count} report(s) dismissed.")
+
+    @admin.action(description="Mark as action taken", permissions=["change"])
+    def mark_resolved(self, request, queryset):
+        count = self.close(request, queryset, Report.Status.RESOLVED)
+        self.message_user(request, f"{count} report(s) resolved.")
+
+    @admin.action(description="Remove the reported content", permissions=["change"])
+    def remove_content(self, request, queryset):
+        removed = 0
+        # Several reports can be about the same content, so handle each target once.
+        targets = set(
+            queryset.filter(status=Report.Status.OPEN).values_list("target_type", "target_id")
+        )
+        for target_type, target_id in sorted(targets):
+            if target_type == Report.Target.PERSON:
+                self.message_user(
+                    request, "Profiles can't be removed. Suspend the account from Users instead.", messages.WARNING
+                )
+                continue
+            model = Report.target_model(target_type)
+            if not request.user.has_perm(f"social.delete_{model._meta.model_name}"):
+                self.message_user(
+                    request, f"You don't have permission to remove a {model._meta.verbose_name}.", messages.ERROR
+                )
+                continue
+            with transaction.atomic():
+                target = model.objects.filter(pk=target_id).first()
+                if target is not None:
+                    target.delete()
+                    removed += 1
+                # Closes every open report about this content, including ones not selected.
+                self.close(
+                    request,
+                    Report.objects.filter(target_type=target_type, target_id=target_id),
+                    Report.Status.RESOLVED,
+                )
+        self.message_user(
+            request, f"{removed} item(s) removed.", messages.SUCCESS if removed else messages.WARNING
+        )
