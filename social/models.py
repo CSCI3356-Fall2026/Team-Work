@@ -1,8 +1,10 @@
 from datetime import timedelta
 from functools import partial
+from math import ceil
 from uuid import uuid4
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
 from django.db.models import Case, Exists, F, Q, Value, When
@@ -188,6 +190,28 @@ class CommentReplyCooldown(models.Model):
             user=user, defaults={"last_submitted_at": now},
         )
         return created
+
+
+class PostCooldown(models.Model):
+    SECONDS = 60
+
+    # Kept apart from Post so deleting a post does not reset the wait.
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    last_posted_at = models.DateTimeField()
+
+    @classmethod
+    def claim(cls, user):
+        """Claim a post in the publishing transaction. Returns the seconds left to wait, or 0."""
+        now = timezone.now()
+        wait = timedelta(seconds=cls.SECONDS)
+        # A conditional update means two simultaneous submissions cannot both succeed.
+        if cls.objects.filter(user=user, last_posted_at__lte=now - wait).update(last_posted_at=now):
+            return 0
+
+        cooldown, created = cls.objects.get_or_create(user=user, defaults={"last_posted_at": now})
+        if created:
+            return 0
+        return max(1, ceil((cooldown.last_posted_at + wait - now).total_seconds()))
 
 
 @receiver(post_delete, sender=PostImage)
@@ -564,3 +588,86 @@ def delete_club_banner(sender, instance, using, **kwargs):
         transaction.on_commit(
             partial(instance.banner.storage.delete, instance.banner.name), using=using
         )
+
+
+class Report(models.Model):
+    """A student's report about content or another student, reviewed in the admin."""
+
+    DAILY_LIMIT = 10
+
+    class Target(models.TextChoices):
+        POST = "post", "Post"
+        COMMENT = "comment", "Comment"
+        LISTING = "listing", "Listing"
+        EVENT = "event", "Event"
+        CLUB = "club", "Club"
+        PERSON = "person", "Profile"
+        MESSAGE = "message", "Message"
+
+    class Reason(models.TextChoices):
+        SPAM = "spam", "Spam or advertising"
+        HARASSMENT = "harassment", "Harassment or bullying"
+        HATE = "hate", "Hate speech"
+        SCAM = "scam", "Scam or fraud"
+        INAPPROPRIATE = "inappropriate", "Sexual or violent content"
+        SAFETY = "safety", "Safety concern"
+        IMPERSONATION = "impersonation", "Pretending to be someone else"
+        OTHER = "other", "Something else"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Under review"
+        RESOLVED = "resolved", "Action taken"
+        DISMISSED = "dismissed", "No action needed"
+
+    reporter = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reports_made"
+    )
+    # A type and id instead of a foreign key, so the report outlives deleted content.
+    target_type = models.CharField(max_length=10, choices=Target.choices)
+    target_id = models.PositiveBigIntegerField()
+    reported_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="reports_received",
+    )
+    # What the content said when it was reported, in case the author edits or deletes it.
+    snapshot = models.TextField(blank=True)
+    reason = models.CharField(max_length=15, choices=Reason.choices)
+    details = models.TextField(max_length=1000, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="reports_reviewed",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["target_type", "target_id"], name="report_target")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["reporter", "target_type", "target_id"],
+                condition=Q(status="open"),
+                name="one_open_report_per_target",
+            ),
+        ]
+
+    @classmethod
+    def target_model(cls, target_type):
+        return {
+            cls.Target.POST: Post,
+            cls.Target.COMMENT: Comment,
+            cls.Target.LISTING: Listing,
+            cls.Target.EVENT: Event,
+            cls.Target.CLUB: Club,
+            cls.Target.PERSON: get_user_model(),
+            cls.Target.MESSAGE: Message,
+        }[target_type]
+
+    @property
+    def target(self):
+        """The reported object, or None if it has been deleted."""
+        return self.target_model(self.target_type).objects.filter(pk=self.target_id).first()
+
+    def __str__(self):
+        return f"{self.get_target_type_display()} {self.target_id}: {self.get_reason_display()}"
