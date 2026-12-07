@@ -87,9 +87,26 @@ try {
       content.append(controls);
     }
     showEvent();
+    const [longitude, latitude] = coordinates;
+    const directionsUrl = new URL('https://www.google.com/maps/dir/');
+    directionsUrl.searchParams.set('api', '1');
+    directionsUrl.searchParams.set('destination', `${latitude},${longitude}`);
+    const directions = document.createElement('a');
+    directions.className = 'h-map-directions-link';
+    directions.href = directionsUrl.href;
+    directions.target = '_blank';
+    directions.rel = 'noopener noreferrer';
+    directions.setAttribute('aria-label', 'Directions on Google Maps');
+    const mapsLogo = document.createElement('img');
+    mapsLogo.src = new URL('../img/google-maps.png', import.meta.url).href;
+    mapsLogo.alt = '';
+    mapsLogo.width = 44;
+    mapsLogo.height = 44;
+    directions.append(mapsLogo, 'Directions');
+    content.append(directions);
     const marker = new Marker({ color: '#800020' })
       .setLngLat(coordinates)
-      .setPopup(new Popup({ maxWidth: '260px' }).setDOMContent(content))
+      .setPopup(new Popup({ className: 'h-map-event-popup', maxWidth: '260px' }).setDOMContent(content))
       .addTo(map);
     marker.getElement().setAttribute('aria-label', `${events.length} event(s) at ${location}`);
   }
