@@ -44,7 +44,7 @@ def google_login(request):
 def google_callback(request):
     flow = request.session.pop("google_oauth", None)
     state = request.GET.get("state", "")
-    if not flow or not secrets.compare_digest(state, flow["state"]) or time.time() - flow["created"] > 600:
+    if not flow or not secrets.compare_digest(state.encode(), flow["state"].encode()) or time.time() - flow["created"] > 600:
         return fail(request, "Your sign-in expired or could not be verified. Please try again.")
     if request.GET.get("error") or not request.GET.get("code"):
         return fail(request, "Google sign-in was cancelled. Please try again.")
@@ -91,13 +91,6 @@ def google_callback(request):
         },
     )
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-    if settings.DEBUG:
-        request.session["google_profile_debug"] = {
-            field: claims.get(field) for field in (
-                "sub", "email", "email_verified", "hd", "name",
-                "given_name", "family_name", "picture", "locale",
-            )
-        }
     # First-time students must finish their profile before reaching the feed.
     return redirect("home" if profile.is_complete else "profile_edit")
 
