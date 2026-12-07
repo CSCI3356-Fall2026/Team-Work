@@ -24,6 +24,7 @@ from .models import (
     ListingPostingCooldown,
     Message,
     Post,
+    PostCooldown,
     Profile,
 )
 
@@ -61,7 +62,7 @@ class CommentReplyCooldownTests(TestCase):
 
         response = self.client.post(self.reply_url, {"body": "Where should we meet?"})
 
-        self.assertContains(response, "Wait 15 seconds between comments and replies.")
+        self.assertContains(response, "Wait 15 seconds between comments and messages.")
         self.assertContains(response, "Where should we meet?</textarea>")
         self.assertFalse(Message.objects.exists())
         self.assertEqual(
@@ -84,7 +85,7 @@ class CommentReplyCooldownTests(TestCase):
 
         self.assertRedirects(response, reverse("home"), fetch_redirect_response=False)
         self.assertIn(
-            "Wait 15 seconds between comments and replies.",
+            "Wait 15 seconds between comments and messages.",
             [str(message) for message in get_messages(response.wsgi_request)],
         )
         self.assertFalse(Comment.objects.exists())
@@ -551,6 +552,7 @@ class MarketplaceMessagingTests(TestCase):
     def test_repeat_messages_reuse_the_same_thread_per_buyer(self):
         self.client.force_login(self.buyer)
         self.client.post(self.url, {"body": "First"})
+        CommentReplyCooldown.objects.all().delete()
         self.client.post(self.url, {"body": "Second"})
         self.assertEqual(Conversation.objects.count(), 1)
         self.assertEqual(Message.objects.count(), 2)
@@ -588,6 +590,7 @@ class MarketplaceMessagingTests(TestCase):
         thread_url = reverse("message_conversation", args=[conversation.pk])
         pin = {"latitude": "42.335796", "longitude": "-71.170446"}
 
+        CommentReplyCooldown.objects.all().delete()
         response = self.client.post(thread_url, pin)
 
         self.assertRedirects(response, thread_url)
@@ -1265,6 +1268,7 @@ class FeedDiscoveryTests(TestCase):
         self.assertIn("tags", response.context["post_form"].errors)
         response = self.client.post(reverse("create_post"), {"body": "Bad event", "event": 999999})
         self.assertIn("event", response.context["post_form"].errors)
+        PostCooldown.objects.all().delete()
         self.client.post(reverse("create_post"), {"event": self.event.pk})
         self.assertTrue(Post.objects.filter(body="", event=self.event).exists())
         self.event.delete()
