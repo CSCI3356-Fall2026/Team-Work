@@ -28,9 +28,12 @@ Set variables in the shell or in a `.env` file beside `manage.py`. For each vari
 | `GOOGLE_CLIENT_ID` | Empty | OAuth web application client ID. Required for campus sign-in. |
 | `GOOGLE_CLIENT_SECRET` | Empty | Secret paired with the OAuth client ID. Required for campus sign-in. |
 | `GOOGLE_REDIRECT_URI` | `http://127.0.0.1:8000/auth/google/callback/` | Match the scheme, host, port, path, and trailing slash registered with Google. |
-| `DJANGO_SECRET_KEY` | Built-in development value | Django signing key. Set a unique secret for deployment. |
+| `DJANGO_SECRET_KEY` | Built-in development value | Django signing key. Required when debug mode is off. |
+| `DJANGO_DEBUG` | `true` | Set to `false` for deployment. This also turns on secure session and CSRF cookies. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | Empty | Comma-separated origins, such as `https://example.com`. Set it when a proxy handles HTTPS, or forms return a 403 error. |
+| `DJANGO_ALLOWED_HOSTS` | `127.0.0.1,localhost` | Comma-separated hosts the app may be served from. |
 
-The checked-in settings enable debug mode and allow `127.0.0.1` and `localhost`. Keep secrets in your shell or the ignored `.env` file. [Ignore rules](.gitignore)
+Keep secrets in your shell or the ignored `.env` file. [Ignore rules](.gitignore)
 
 ### Development checks
 
@@ -74,6 +77,7 @@ Browser ──► campusconnect/urls.py ──► social/urls.py ──► socia
 | `social/urls.py` | Maps routes to their views, including a dedicated club directory at `/communities/`. |
 | `social/views.py` | Function-based views for the feed, profile, connections, marketplace, messaging, events, clubs, and the shuttle endpoint. Signed-in views use `@login_required`. Multi-step writes can use `transaction.atomic`. |
 | `social/oauth.py` | Google OAuth sign-in, the callback, and sign-out. `views.py` re-exports these views, so `urls.py` references them all through `views`. |
+| `social/reports.py` | Views for reporting content and viewing your own reports. |
 | `social/forms.py` | Forms for posts, comments, listings, profiles, events, and clubs. Includes image type, size, and dimension checks. |
 | `social/models.py` | The data model (see below). |
 | `social/templates/social/` | Django templates arranged in an inheritance chain (see below). |
@@ -180,7 +184,7 @@ The backend verifies Google’s ID token signature, audience, issuer, expiry, an
 
 Successful login creates a Django session. Students go to `/profile/edit/` to finish onboarding or directly to `/home/` if their profile is complete. Sign-out uses a CSRF-protected POST. Non-BC accounts return to the landing page with an error. BC organizational policy may require administrator approval for the OAuth client.
 
-For deployment, register your HTTPS callback URI, set `GOOGLE_REDIRECT_URI` accordingly, provide `DJANGO_SECRET_KEY`, and enable secure session and CSRF cookies. Set `DEBUG` to false and configure `ALLOWED_HOSTS` in your deployment settings. The checked-in values are set in Python. A live OAuth check needs your own configured client and a BC test account.
+For deployment, register your HTTPS callback URI, set `GOOGLE_REDIRECT_URI` accordingly, and provide `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS`. Run `python manage.py collectstatic`, then have the host serve `staticfiles/` at `/static/` and `media/` at `/media/`, because Django serves neither with debug mode off. A live OAuth check needs your own configured client and a BC test account.
 
 
 ## Marketplace
@@ -273,6 +277,35 @@ The club views and tests are under `# --- Clubs ---`. [Routes](social/urls.py) �
 - A club's members: `club.memberships`; officers are `club.memberships.filter(role=ClubMembership.Role.OFFICER)`.
 - Is someone an officer: `club.is_officer(user)`.
 - A club's events: `club.events`. The nullable host field is defined in migration `0014_clubs`.
+
+## Reporting and moderation
+
+Students can report posts, comments, listings, events, clubs, profiles, and messages
+they can see, up to 10 per day. **My reports** on the profile page shows the status of each
+one. Reported students are never told who reported them.
+
+Each report saves a copy of the reported text, so it can still be reviewed after the author edits
+or deletes it. Staff with permission to change reports review them at `/admin/social/report/`:
+
+| Action | Result |
+| --- | --- |
+| **Dismiss** | Closes the report with no action. |
+| **Mark as action taken** | Closes the report, for example after suspending the account from **Users**. |
+| **Remove the reported content** | Deletes the content and closes every open report about it. Also needs delete permission for that content. |
+
+Posts, comments, listings, and events from suspended accounts are hidden until the account is reactivated.
+From **Users**, only superusers can edit staff accounts or change permissions. Don't give moderators
+permission to change groups, since that would let them add permissions to their own.
+
+### Cooldowns
+
+| Action | Limit |
+| --- | --- |
+| Feed posts | One every 60 seconds |
+| Comments and messages | One every 15 seconds, shared |
+| Marketplace listings | One every 5 minutes, four per day |
+
+Run `python manage.py test social.test_moderation` for the related tests.
 
 ## Events campus map
 

@@ -31,8 +31,9 @@
         </div>
         {% if is_self %}
           <a class="m-button m-button-light p-edit" href="{% url 'profile_edit' %}">Edit profile</a>
+          <a class="r-link" href="{% url 'my_reports' %}">My reports</a>
         {% else %}
-          <div class="c-actions p-edit">{% include "social/includes/connection_actions.html" %}</div>
+          <div class="c-actions p-edit">{% include "social/includes/connection_actions.html" %}<a class="r-link" href="{% url 'report_create' 'person' person.pk %}">Report</a></div>
         {% endif %}
       </div>
 

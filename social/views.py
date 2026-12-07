@@ -40,6 +40,7 @@ from .models import (
     ListingPostingCooldown,
     Message,
     Post,
+    PostCooldown,
     PostImage,
     Profile,
 )
@@ -47,7 +48,7 @@ from .oauth import google_login, google_callback, sign_out
 
 
 COMMENT_REPLY_COOLDOWN_ERROR = (
-    f"Wait {CommentReplyCooldown.SECONDS} seconds between comments and replies."
+    f"Wait {CommentReplyCooldown.SECONDS} seconds between comments and messages."
 )
 
 
@@ -264,38 +265,49 @@ def create_post(request):
 
     try:
         with transaction.atomic():
-            post = Post.objects.create(
-                author=request.user,
-                body=form.cleaned_data["body"],
-                tags=form.cleaned_data["tags"],
-                event=form.cleaned_data["event"],
-            )
-
-            for uploaded_image in form.cleaned_data["images"]:
-                post_image = PostImage(
-                    post=post,
-                    image=uploaded_image,
+            seconds_left = PostCooldown.claim(request.user)
+            if not seconds_left:
+                post = Post.objects.create(
+                    author=request.user,
+                    body=form.cleaned_data["body"],
+                    tags=form.cleaned_data["tags"],
+                    event=form.cleaned_data["event"],
                 )
 
-                # Track the stored file even if the database insert fails.
-                post_image.image.save(
-                    uploaded_image.name,
-                    uploaded_image,
-                    save=False,
-                )
-                saved_files.append(
-                    (
-                        post_image.image.storage,
-                        post_image.image.name,
+                for uploaded_image in form.cleaned_data["images"]:
+                    post_image = PostImage(
+                        post=post,
+                        image=uploaded_image,
                     )
-                )
-                post_image.save()
+
+                    # Track the stored file even if the database insert fails.
+                    post_image.image.save(
+                        uploaded_image.name,
+                        uploaded_image,
+                        save=False,
+                    )
+                    saved_files.append(
+                        (
+                            post_image.image.storage,
+                            post_image.image.name,
+                        )
+                    )
+                    post_image.save()
 
     except Exception:
         # Database rollback does not undo filesystem writes.
         for storage, name in saved_files:
             storage.delete(name)
         raise
+
+    # Render after the transaction ends: the feed calls outside services, and the
+    # database would stay locked for everyone else while they respond.
+    if seconds_left:
+        error = f"You're posting too quickly. Try again in {seconds_left} second{'' if seconds_left == 1 else 's'}."
+        if form.cleaned_data["images"]:
+            error += " Choose your photos again when you retry."
+        form.add_error(None, error)
+        return page(request, "home", post_form=form)
 
     messages.success(request, "Your post was published.")
     return redirect("home")
@@ -304,7 +316,7 @@ def create_post(request):
 @login_required
 @require_POST
 def add_comment(request, post_id):
-    post = get_object_or_404(Post, pk=post_id)
+    post = get_object_or_404(Post, pk=post_id, author__is_active=True)
     form = CommentForm(request.POST)
 
     if not form.is_valid():
@@ -346,7 +358,7 @@ def marketplace(request):
     context = app_context(request, "marketplace")
     query = request.GET.get("q", "").strip()
     category = request.GET.get("category", "")
-    listings = Listing.objects.filter(is_sold=False).select_related("seller")
+    listings = Listing.objects.filter(is_sold=False, seller__is_active=True).select_related("seller")
     if query:
         listings = listings.filter(Q(title__icontains=query) | Q(description__icontains=query))
     if category:
@@ -360,9 +372,11 @@ def marketplace(request):
 
 
 @login_required
-def listing_detail(request, listing_id):
+def listing_detail(request, listing_id, draft=""):
     listing = get_object_or_404(
-        Listing.objects.select_related("seller").filter(Q(is_sold=False) | Q(seller=request.user)),
+        Listing.objects.select_related("seller").filter(
+            Q(is_sold=False, seller__is_active=True) | Q(seller=request.user)
+        ),
         pk=listing_id,
     )
     context = app_context(request, "marketplace")
@@ -371,6 +385,7 @@ def listing_detail(request, listing_id):
         context["buyer_conversation_count"] = listing.conversations.count()
     else:
         context["existing_conversation"] = _listing_conversation(listing, request.user)
+        context["draft"] = draft
         context["default_message"] = (
             f"Hi {listing.seller_name.split()[0]}, is your “{listing.title}” still available?"
         )
@@ -465,10 +480,12 @@ def filter_feed(posts, events, query="", tag="", category=""):
 def feed_posts():
     return (
         Post.objects
-        .select_related("author", "author__profile", "event")
+        # Content from suspended accounts stays hidden until they are reactivated.
+        .filter(author__is_active=True)
+        .select_related("author", "author__profile", "event__organizer")
         .prefetch_related(
             "images",
-            Prefetch("comments", queryset=Comment.objects.select_related("author")),
+            Prefetch("comments", queryset=Comment.objects.filter(author__is_active=True).select_related("author")),
         )
     )
 
@@ -725,7 +742,7 @@ def _conversation_queryset(user):
     return (
         Conversation.objects.filter(memberships__user=user)
         .distinct()
-        .select_related("listing", "club", "event")
+        .select_related("listing__seller", "club", "event__organizer")
         .prefetch_related(
             Prefetch(
                 "memberships",
@@ -897,7 +914,7 @@ def new_conversation(request):
 
         recipient_accounts = (
             get_user_model().objects.annotate(normalized_email=Lower("email"))
-            .filter(normalized_email__in=recipient_emails)
+            .filter(normalized_email__in=recipient_emails, is_active=True)
             .order_by("pk")
         )
         recipients_by_email = {}
@@ -914,23 +931,25 @@ def new_conversation(request):
 
         if not errors:
             with transaction.atomic():
-                conversation = Conversation.objects.create(title=title)
-                ConversationMember.objects.bulk_create(
-                    [
-                        ConversationMember(conversation=conversation, user=request.user),
-                        *[
-                            ConversationMember(conversation=conversation, user=recipient)
-                            for recipient in recipients
-                        ],
-                    ]
-                )
-                Message.objects.create(
-                    conversation=conversation,
-                    sender=request.user,
-                    body=body,
-                )
-            messages.success(request, "Your message has been sent.")
-            return redirect("message_conversation", conversation_id=conversation.pk)
+                if CommentReplyCooldown.claim(request.user):
+                    conversation = Conversation.objects.create(title=title)
+                    ConversationMember.objects.bulk_create(
+                        [
+                            ConversationMember(conversation=conversation, user=request.user),
+                            *[
+                                ConversationMember(conversation=conversation, user=recipient)
+                                for recipient in recipients
+                            ],
+                        ]
+                    )
+                    Message.objects.create(
+                        conversation=conversation,
+                        sender=request.user,
+                        body=body,
+                    )
+                    messages.success(request, "Your message has been sent.")
+                    return redirect("message_conversation", conversation_id=conversation.pk)
+            errors.append(COMMENT_REPLY_COOLDOWN_ERROR)
 
     context = app_context(request, "message_inbox")
     context.update({"title": "New message", "form_data": form_data, "errors": errors})
@@ -981,9 +1000,11 @@ def message_conversation(request, conversation_id):
         "conversation": conversation,
         "members": conversation.member_list,
         "listing": listing,
-        # Sold listings are hidden from buyers, so only link when the page will open.
+        # Sold listings and suspended sellers are hidden from buyers, so only link when the page will open.
         "listing_visible": bool(
-            listing and (not listing.is_sold or listing.seller_id == request.user.pk)
+            listing and (
+                (not listing.is_sold and listing.seller.is_active) or listing.seller_id == request.user.pk
+            )
         ),
         "thread_messages": thread_messages,
         "inbox_tab": _inbox_tab(conversation),
@@ -1000,7 +1021,7 @@ def message_conversation(request, conversation_id):
 def listing_message(request, listing_id):
     """Message a listing's seller, reusing any earlier thread about the same item."""
     listing = get_object_or_404(
-        Listing.objects.select_related("seller").filter(is_sold=False),
+        Listing.objects.select_related("seller").filter(is_sold=False, seller__is_active=True),
         pk=listing_id,
     )
     if listing.seller_id == request.user.pk:
@@ -1013,14 +1034,20 @@ def listing_message(request, listing_id):
         return redirect("listing_detail", listing_id=listing.pk)
 
     with transaction.atomic():
-        conversation = _listing_conversation(listing, request.user)
-        if conversation is None:
-            conversation = Conversation.objects.create(listing=listing, is_marketplace=True)
-            ConversationMember.objects.bulk_create([
-                ConversationMember(conversation=conversation, user=request.user),
-                ConversationMember(conversation=conversation, user=listing.seller),
-            ])
-        Message.objects.create(conversation=conversation, sender=request.user, body=body)
+        can_send = CommentReplyCooldown.claim(request.user)
+        if can_send:
+            conversation = _listing_conversation(listing, request.user)
+            if conversation is None:
+                conversation = Conversation.objects.create(listing=listing, is_marketplace=True)
+                ConversationMember.objects.bulk_create([
+                    ConversationMember(conversation=conversation, user=request.user),
+                    ConversationMember(conversation=conversation, user=listing.seller),
+                ])
+            Message.objects.create(conversation=conversation, sender=request.user, body=body)
+
+    if not can_send:
+        messages.error(request, COMMENT_REPLY_COOLDOWN_ERROR)
+        return listing_detail(request, listing.pk, draft=body)
 
     messages.success(request, f"Message sent to {listing.seller_name}.")
     return redirect("message_conversation", conversation_id=conversation.pk)
@@ -1048,7 +1075,7 @@ def event_map_data(events):
 
 # Events and RSVPs: all students can browse; only the organizer can manage an event.
 def event_queryset():
-    return Event.objects.select_related("organizer", "club").annotate(
+    return Event.objects.filter(organizer__is_active=True).select_related("organizer", "club").annotate(
         going_count=Count("rsvps", filter=Q(rsvps__status=EventRSVP.Status.GOING))
     ).order_by("starts_at", "pk")
 
@@ -1157,7 +1184,7 @@ def event_delete(request, event_id):
 @login_required
 @require_POST
 def event_rsvp(request, event_id):
-    event = get_object_or_404(Event, pk=event_id)
+    event = get_object_or_404(Event, pk=event_id, organizer__is_active=True)
     status = request.POST.get("status")
     if status == "remove":
         with transaction.atomic():

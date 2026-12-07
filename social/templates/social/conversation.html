@@ -21,7 +21,7 @@
         {% if conversation.club %}
           <p>{{ members|length }} member{{ members|length|pluralize }} · Officers post here, everyone can read · <a href="{% url 'club_detail' conversation.club.pk %}">View club</a></p>
         {% elif conversation.event %}
-          <p>{{ conversation.event.starts_at|date:"D, M j · g:i A" }} · {{ members|length }} in this chat · <a href="{% url 'event_detail' conversation.event.pk %}">View event</a></p>
+          <p>{{ conversation.event.starts_at|date:"D, M j · g:i A" }} · {{ members|length }} in this chat{% if conversation.event.organizer.is_active %} · <a href="{% url 'event_detail' conversation.event.pk %}">View event</a>{% endif %}</p>
         {% else %}
         <p>
           {% for member in members %}
@@ -53,6 +53,7 @@
             <strong>{{ message.sender.get_full_name|default:message.sender.email }}</strong>
             {% if host_id and message.sender_id == host_id %}<span class="h-host-badge">Host</span>{% endif %}
             <time datetime="{{ message.created_at|date:'c' }}">{{ message.created_at|date:"M j, Y · g:i A" }}</time>
+            {% if message.sender_id != user.pk %}<a class="r-link" href="{% url 'report_create' 'message' message.pk %}" aria-label="Report message from {{ message.sender.get_full_name|default:message.sender.email }}">Report</a>{% endif %}
           </div>
           {% if message.body %}<p>{{ message.body|linebreaksbr }}</p>{% endif %}
           {% if message.has_meetup_pin %}

@@ -10,6 +10,7 @@
     <dl class="e-facts"><dt>When</dt><dd>{{ event.starts_at|date:"l, F j, Y · g:i A" }}<br><small>Boston time (America/New_York)</small></dd><dt>Where</dt><dd>{{ event.location }}</dd><dt>Hosted by</dt><dd>{% include "social/includes/event_host.html" %}</dd></dl>
     {% include "social/includes/event_tags.html" %}
     <h3>About this event</h3><div class="m-description">{{ event.description|linebreaksbr }}</div>
+    {% if event.organizer_id != user.pk %}<p><a class="r-link" href="{% url 'report_create' 'event' event.pk %}">Report this event</a></p>{% endif %}
   </article>
   <aside class="h-card e-panel" aria-label="RSVP and attendance">
     {% if event_chat %}<p><a class="m-button" href="{% url 'message_conversation' event_chat.pk %}">Open event chat</a></p>{% endif %}

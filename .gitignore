@@ -220,3 +220,4 @@ __marimo__/
 /media/
 # npm dependencies; MapLibre browser assets are copied with npm run build:maps.
 node_modules/
+staticfiles/
