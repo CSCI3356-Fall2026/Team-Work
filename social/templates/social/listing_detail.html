@@ -38,10 +38,11 @@
         <form method="post" action="{% url 'listing_message' listing.pk %}">
           {% csrf_token %}
           <label class="h-visually-hidden" for="contact-body">Your message</label>
-          <textarea id="contact-body" name="body" rows="3" maxlength="4000" required>{% if not existing_conversation %}{{ default_message }}{% endif %}</textarea>
+          <textarea id="contact-body" name="body" rows="3" maxlength="4000" required>{% if draft %}{{ draft }}{% elif not existing_conversation %}{{ default_message }}{% endif %}</textarea>
           <button class="m-button" type="submit">Send message</button>
         </form>
       </section>
+      <p><a class="r-link" href="{% url 'report_create' 'listing' listing.pk %}">Report this listing</a></p>
     {% endif %}
   </div>
 </article>

@@ -24,6 +24,7 @@
     {% empty %}
       <p class="m-muted">No upcoming events yet.</p>
     {% endfor %}
+    {% if club.created_by_id != user.pk %}<p><a class="r-link" href="{% url 'report_create' 'club' club.pk %}">Report this club</a></p>{% endif %}
   </article>
   <aside class="h-card e-panel" aria-label="Membership">
     <h2>Membership</h2>

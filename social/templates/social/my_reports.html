@@ -1,0 +1,29 @@
+{% extends "social/clubs_base.html" %}
+{% block app_content %}
+<a class="m-back" href="{% url 'profile' %}">← Back to profile</a>
+<section class="h-card e-panel">
+  <h2>My reports</h2>
+  <p class="m-muted">Only you and campus moderators can see the reports you send.</p>
+  <ul class="r-list">
+    {% for report in reports %}
+      <li class="r-report">
+        <div class="r-report-heading">
+          <strong>{{ report.get_target_type_display }} · {{ report.get_reason_display }}</strong>
+          <span class="r-status r-status-{{ report.status }}">{{ report.get_status_display }}</span>
+        </div>
+        <p>{{ report.snapshot|truncatechars:120 }}</p>
+        <small class="m-muted">Sent {{ report.created_at|date:"M j, Y" }}{% if report.reviewed_at %} · Reviewed {{ report.reviewed_at|date:"M j, Y" }}{% endif %}</small>
+      </li>
+    {% empty %}
+      <li class="m-muted">You haven't reported anything.</li>
+    {% endfor %}
+  </ul>
+  {% if reports.has_other_pages %}
+    <nav class="m-actions" aria-label="Report pages">
+      {% if reports.has_previous %}<a class="m-button m-button-light" href="?p={{ reports.previous_page_number }}">Previous</a>{% endif %}
+      <span>Page {{ reports.number }} of {{ reports.paginator.num_pages }}</span>
+      {% if reports.has_next %}<a class="m-button m-button-light" href="?p={{ reports.next_page_number }}">Next</a>{% endif %}
+    </nav>
+  {% endif %}
+</section>
+{% endblock %}

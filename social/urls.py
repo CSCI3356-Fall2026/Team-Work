@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import reports, views
 urlpatterns = [
     path("", views.landing, name="landing"),
     path("auth/google/", views.google_login, name="google_login"),
@@ -41,5 +41,7 @@ urlpatterns = [
     path("posts/create/", views.create_post,name="create_post"),
     path("posts/<int:post_id>/comments/", views.add_comment, name="add_comment"),
     path("posts/<int:post_id>/delete/", views.delete_post, name="delete_post"),
+    path("reports/", reports.my_reports, name="my_reports"),
+    path("report/<slug:target_type>/<int:target_id>/", reports.report_create, name="report_create"),
     path("api/shuttles/", views.shuttle_data, name="shuttle_data"),
 ]

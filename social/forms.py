@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .models import Club, ClubMembership, Event, Listing, Message, Profile
+from .models import Club, ClubMembership, Event, Listing, Message, Profile, Report
 from .locations import (
     CUSTOM_PIN_MIN_DISTANCE_METERS,
     EVENT_LOCATIONS,
@@ -56,7 +56,7 @@ class MultipleImageField(forms.ImageField):
 
 class PostForm(forms.Form):
     event = forms.ModelChoiceField(
-        queryset=Event.objects.order_by("-starts_at", "title"),
+        queryset=Event.objects.filter(organizer__is_active=True).order_by("-starts_at", "title"),
         required=False,
         empty_label="Choose a campus event (optional)",
         label="Campus event",
@@ -107,6 +107,22 @@ class PostForm(forms.Form):
 
 class CommentForm(forms.Form):
     body = forms.CharField(max_length=1000)
+
+
+class ReportForm(forms.ModelForm):
+    class Meta:
+        model = Report
+        fields = ["reason", "details"]
+        labels = {"reason": "What's wrong?", "details": "Anything else we should know?"}
+        widgets = {"details": forms.Textarea(attrs={"rows": 4, "maxlength": 1000})}
+        help_texts = {"details": "Up to 1,000 characters. Required if you choose Something else."}
+
+    def clean(self):
+        cleaned = super().clean()
+        if cleaned.get("reason") == Report.Reason.OTHER and not cleaned.get("details", "").strip():
+            if "details" not in self.errors:
+                self.add_error("details", "Tell us what's wrong.")
+        return cleaned
 
 
 class ListingForm(forms.ModelForm):
@@ -283,6 +299,16 @@ class EventForm(forms.ModelForm):
             self.current_host_to_keep = self.instance.club
             self.initial["club"] = None
             self.fields["club"].empty_label = f"Keep current host ({self.current_host_to_keep.name})"
+
+    def clean_starts_at(self):
+        starts_at = self.cleaned_data["starts_at"]
+        # Details of an event that already happened can still be edited.
+        original = self.instance.starts_at
+        # The form works in whole minutes, so ignore any stored seconds.
+        unchanged = original is not None and starts_at == original.replace(second=0, microsecond=0)
+        if not unchanged and starts_at < timezone.now():
+            raise forms.ValidationError("Choose a date and time in the future.")
+        return starts_at
 
     def clean_club(self):
         return self.cleaned_data["club"] or self.current_host_to_keep
