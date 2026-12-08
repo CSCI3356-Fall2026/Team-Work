@@ -350,11 +350,21 @@ class ProfileTests(TestCase):
         self.client.post(reverse("profile_edit"), self.data)
         self.assertEqual(Profile.objects.get(user=self.user).draft, {})
 
+    @override_settings(DEBUG=False)
     def test_uploaded_photo_replaces_google_picture(self):
         Profile.objects.create(user=self.user, picture_url="https://example.com/google.jpg")
         self.client.post(reverse("profile_edit"), self.data | {"photo": photo()})
         profile = Profile.objects.get(user=self.user)
         self.assertTrue(profile.avatar_url.startswith("/media/profiles/"))
+        with profile.photo.open("rb") as saved_photo:
+            expected_bytes = saved_photo.read()
+        response = self.client.get(profile.avatar_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertEqual(b"".join(response.streaming_content), expected_bytes)
+        self.client.logout()
+        self.assertEqual(self.client.get(profile.avatar_url).status_code, 302)
+        self.client.force_login(self.user)
         self.client.post(reverse("profile_edit"), self.data | {"remove_photo": "on"})
         profile.refresh_from_db()
         self.assertEqual(profile.avatar_url, "https://example.com/google.jpg")

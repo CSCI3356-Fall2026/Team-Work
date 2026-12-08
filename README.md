@@ -72,7 +72,7 @@ Browser ──► campusconnect/urls.py ──► social/urls.py ──► socia
 
 | Path | Role |
 | --- | --- |
-| `campusconnect/` | Project configuration: `settings.py` (installed apps, SQLite database, media paths, `LOGIN_URL`), the root `urls.py`, and the ASGI/WSGI entry points. The root URLconf mounts the admin at `/admin/`, delegates everything else to `social.urls`, and serves `/media/` only when `DEBUG=True`. |
+| `campusconnect/` | Project configuration: `settings.py` (installed apps, SQLite database, media paths, `LOGIN_URL`), the root `urls.py`, and the ASGI/WSGI entry points. The root URLconf mounts the admin at `/admin/`, serves uploaded images at `/media/` for signed-in users, and delegates app routes to `social.urls`. |
 | `social/` | The one Django app, which holds all features. |
 | `social/urls.py` | Maps routes to their views, including a dedicated club directory at `/communities/`. |
 | `social/views.py` | Function-based views for the feed, profile, connections, marketplace, messaging, events, clubs, and the shuttle endpoint. Signed-in views use `@login_required`. Multi-step writes can use `transaction.atomic`. |
@@ -134,7 +134,7 @@ The view helper `app_context` supplies each signed-in page with its title, headi
 
 - **Database:** SQLite at `db.sqlite3`. The schema lives in `social/migrations/`, so run `python manage.py migrate` after pulling.
 - **Migration conflicts:** when two branches each add a migration with the same number, `migrate` fails with "Conflicting migrations detected; multiple leaf nodes". Pages may then crash with errors like `no such column`. Run `python manage.py makemigrations --merge`, commit the generated merge file, and run `migrate` again. `0015_merge_0014_clubs_0014_conversation_is_marketplace` is an example.
-- **Uploaded media:** post images and listing photos are saved under `MEDIA_ROOT` (`media/`) and served at `/media/` only in development. When a listing's photo is replaced or the listing is deleted, the old file is removed after the database transaction commits, so a rolled-back write never deletes a photo that is still in use.
+- **Uploaded media:** post images and listing photos are saved under `MEDIA_ROOT` (`media/`) and served at `/media/` for signed-in users. When a listing's photo is replaced or the listing is deleted, the old file is removed after the database transaction commits, so a rolled-back write never deletes a photo that is still in use.
 - **Production:** configure a production database, persistent media storage, and static asset serving together with the deployment settings below.
 
 ## Campus features and access
@@ -184,7 +184,7 @@ The backend verifies Google’s ID token signature, audience, issuer, expiry, an
 
 Successful login creates a Django session. Students go to `/profile/edit/` to finish onboarding or directly to `/home/` if their profile is complete. Sign-out uses a CSRF-protected POST. Non-BC accounts return to the landing page with an error. BC organizational policy may require administrator approval for the OAuth client.
 
-For deployment, register your HTTPS callback URI, set `GOOGLE_REDIRECT_URI` accordingly, and provide `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS`. Run `python manage.py collectstatic`, then have the host serve `staticfiles/` at `/static/` and `media/` at `/media/`, because Django serves neither with debug mode off. A live OAuth check needs your own configured client and a BC test account.
+For deployment, register your HTTPS callback URI, set `GOOGLE_REDIRECT_URI` accordingly, and provide `DJANGO_SECRET_KEY`, `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS`. Run `python manage.py collectstatic`, then configure the host to serve `staticfiles/` at `/static/`. Django serves uploaded images at `/media/` with debug mode off. Set `DJANGO_MEDIA_ROOT` to an absolute path on a persistent disk to preserve uploads across deployments. A live OAuth check needs your own configured client and a BC test account.
 
 
 ## Marketplace
