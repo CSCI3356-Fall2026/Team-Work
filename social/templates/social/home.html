@@ -522,6 +522,12 @@
 
         </section>
         <section class="h-card h-campus-map" aria-label="Campus map">
+          <nav class="h-campus-map-filters" aria-label="Map event filters">
+            {% for value, filter in event_filters.items %}
+              <a href="{% querystring map_scope=value %}" title="{{ filter.1 }}"{% if map_scope == value %} aria-current="page"{% endif %}>{{ filter.0 }}</a>
+            {% endfor %}
+          </nav>
+          {% if not map_events %}<p class="h-campus-map-empty">No events to show on the map for this filter.</p>{% endif %}
           <div id="campus-map" class="h-campus-map-view" role="region" aria-label="Interactive 3D map of Boston College" aria-describedby="campus-map-status"></div>
           <p id="campus-map-status" class="h-visually-hidden" role="status">Loading campus map…</p>
           <noscript><p>Enable JavaScript to explore the campus map.</p></noscript>
@@ -530,7 +536,7 @@
 
     </div>
     {{ map_events|json_script:"campus-map-events" }}
-<script type="module" src="{% static 'social/js/events-map.js' %}?v=8"></script>
+<script type="module" src="{% static 'social/js/events-map.js' %}?v=9"></script>
 
   {% else %}
     <section class="h-card h-section-placeholder">
