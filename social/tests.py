@@ -905,8 +905,11 @@ class EventTests(TestCase):
         self.assertEqual((event.location, event.latitude, event.longitude), ("Gasson Hall", None, None))
 
     def test_map_points_follow_event_locations_and_filters(self):
+        from datetime import timedelta
+        from urllib.parse import urlencode
+
         from .locations import EVENT_LOCATIONS
-        from .models import Club
+        from .models import Club, ClubMembership, Event, EventRSVP
 
         response = self.client.get(reverse("events"), {"scope": "upcoming"})
         point = response.context["map_events"][0]
@@ -917,10 +920,40 @@ class EventTests(TestCase):
         self.assertContains(response, 'id="campus-map-events"')
         club = Club.objects.create(name="Campus Outdoors Club", category=Club.Category.SPORTS)
         self.event.club = club
-        self.event.save(update_fields=["club"])
-        home = self.client.get(reverse("home"))
+        self.event.tags = ["Tech"]
+        self.event.save(update_fields=["club", "tags"])
+        self.host.profile.interests = ["Tech"]
+        self.host.profile.save(update_fields=["interests"])
+        ClubMembership.objects.create(club=club, user=self.host)
+        EventRSVP.objects.create(event=self.event, user=self.host, status="interested")
+        other = Event.objects.create(
+            organizer=self.student, title="Other meetup", location="Stokes Lawn",
+            starts_at=self.event.starts_at, description="Another upcoming event.",
+        )
+        past = Event.objects.create(
+            organizer=self.student, title="Past meetup", location="Stokes Lawn",
+            starts_at=timezone.now() - timedelta(days=2), description="A past event.",
+        )
+        home_url = reverse("home")
+        home = self.client.get(home_url, {"q": "unrelated feed search"})
         self.assertEqual(home.context["map_events"][0]["title"], self.event.title)
         self.assertEqual(home.context["map_events"][0]["club_name"], club.name)
+        self.assertContains(home, 'aria-current="page">Upcoming</a>')
+        expected = {
+            "suggested": [self.event.title], "upcoming": [self.event.title, other.title],
+            "mine": [self.event.title], "rsvped": [self.event.title],
+            "clubs": [self.event.title], "past": [past.title],
+        }
+        for scope, titles in expected.items():
+            with self.subTest(scope=scope):
+                query = urlencode({"q": "unrelated feed search", "map_scope": scope})
+                self.assertContains(home, f'href="?{query.replace("&", "&amp;")}"')
+                filtered_home = self.client.get(f"{home_url}?{query}")
+                filtered_events = self.client.get(reverse("events"), {"scope": scope})
+                self.assertEqual(filtered_home.context["map_scope"], scope)
+                self.assertEqual([point["title"] for point in filtered_home.context["map_events"]], titles)
+                self.assertEqual(filtered_home.context["map_events"], filtered_events.context["map_events"])
+                self.assertEqual(filtered_home.context["feed_query"], "unrelated feed search")
         hosted = self.client.get(reverse("events"), {"scope": "upcoming"})
         self.assertEqual(hosted.context["map_events"][0]["club_name"], club.name)
         filtered = self.client.get(reverse("events"), {"scope": "upcoming", "q": "no matching event"})

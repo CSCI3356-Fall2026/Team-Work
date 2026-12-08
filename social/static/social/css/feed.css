@@ -1365,8 +1365,26 @@ img.h-avatar {
 .h-nav-badge { margin-left: auto; min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--maroon); color: #fff; font-size: 10px; font-weight: 700; text-align: center; }
 
 .h-campus-map { min-width: 0; overflow: hidden; }
+.h-campus-map-filters { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px; }
+.h-campus-map-filters a {
+  padding: 4px 7px;
+  border: 1px solid var(--h-border);
+  border-radius: 6px;
+  color: inherit;
+  font-size: 12px;
+}
+.h-campus-map-filters a:hover { border-color: currentColor; }
+.h-campus-map-filters a[aria-current] { background: var(--maroon); color: #fff; }
+.h-campus-map-empty { margin: 0 10px 8px; }
 .h-campus-map-view { width: 100%; height: 280px; border-radius: inherit; background: #ede9e2; }
-.h-campus-map-view:focus-within { outline: 2px solid var(--maroon); outline-offset: -2px; }
+.h-campus-map-view:hover,
+.h-campus-map-view:focus-visible { outline: 2px solid var(--maroon); outline-offset: -2px; }
+
+.h-map-event-popup .maplibregl-popup-content {
+  color-scheme: light;
+  color: #000;
+}
+.h-map-event-popup .maplibregl-popup-close-button { color: inherit; }
 
 .maplibregl-popup-content a.h-map-event-link {
   display: flex;
@@ -1374,24 +1392,49 @@ img.h-avatar {
   gap: 6px;
   margin-top: 10px;
   padding: 12px;
-  border: 1px solid var(--maroon);
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: #faf2f3;
   color: var(--maroon);
   text-decoration: none;
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.maplibregl-popup-content a.h-map-event-link:hover { background: #f0dfe3; }
-.maplibregl-popup-content a.h-map-event-link:focus-visible { outline: 3px solid var(--maroon); outline-offset: 2px; }
 .h-map-event-link small { color: #51433e; line-height: 1.5; }
-.h-map-event-action { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.h-map-event-action { font-weight: 700; }
+.maplibregl-popup-content a.h-map-directions-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+.maplibregl-popup-content a.h-map-event-link:hover,
+.maplibregl-popup-content a.h-map-directions-link:hover { background: #f0dfe3; }
+.maplibregl-popup-content a.h-map-event-link:hover { border-color: var(--maroon); }
+.maplibregl-popup-content a.h-map-event-link:focus-visible,
+.maplibregl-popup-content a.h-map-directions-link:focus-visible { outline: 3px solid var(--maroon); outline-offset: 2px; }
 
 .h-map-event-description { color: #51433e; white-space: pre-wrap; max-height: 130px; overflow-y: auto; line-height: 1.5; }
 .h-map-carousel-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .h-map-carousel-controls button { border: 1px solid var(--maroon); border-radius: 6px; padding: 6px 10px; background: #fff; color: var(--maroon); font: inherit; font-weight: 600; cursor: pointer; }
 .h-map-carousel-controls button:hover { background: #faf2f3; }
 .h-map-carousel-controls button:focus-visible { outline: 2px solid var(--maroon); outline-offset: 2px; }
+
+.h-campus-map-view .h-map-event-popup .maplibregl-popup-content { padding: 8px; }
+.h-campus-map-view .maplibregl-popup-content a.h-map-event-link {
+  gap: 2px;
+  margin-top: 4px;
+  padding: 4px;
+}
+.h-campus-map-view .h-map-event-description { max-height: 2.25em; }
+.h-campus-map-view .h-map-carousel-controls { gap: 4px; margin-top: 4px; }
+.h-campus-map-view .h-map-carousel-controls button { padding: 2px 5px; }
+.h-campus-map-view .maplibregl-popup-content a.h-map-directions-link { margin-top: 4px; }
 
 /* =====================================
    BC SHUTTLE TRACKER

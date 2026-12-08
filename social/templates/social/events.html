@@ -42,5 +42,5 @@
   {% if events.has_next %}<a href="?scope={{ scope }}&amp;q={{ query|urlencode }}&amp;p={{ events.next_page_number }}">Next</a>{% endif %}
 </nav>{% endif %}
 {{ map_events|json_script:"campus-map-events" }}
-<script type="module" src="{% static 'social/js/events-map.js' %}?v=4"></script>
+<script type="module" src="{% static 'social/js/events-map.js' %}?v=9"></script>
 {% endblock %}
